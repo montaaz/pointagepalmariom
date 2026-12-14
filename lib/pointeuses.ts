@@ -76,6 +76,24 @@ export function ensurePointeuseTables() {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `)
+    // Pointeuses du site, ajoutées une seule fois (une pointeuse supprimée ensuite ne revient pas).
+    // POINTEUSES_DEFAULT="Nom@ip[:port],..." dans .env remplace cette liste ; vide = aucune.
+    const seeded = await pool.query(`SELECT 1 FROM public.app_settings WHERE key = 'pointeuses_seeded'`)
+    if (!seeded.rowCount) {
+      const list = (process.env.POINTEUSES_DEFAULT ?? "Technique@192.168.60.61,Administration@192.168.60.60")
+        .split(",").map((s) => s.trim()).filter(Boolean)
+      for (const item of list) {
+        const m = /^(.+)@(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?$/.exec(item)
+        if (!m) continue
+        await pool.query(
+          `INSERT INTO public.pointeuses (name, ip, port) VALUES ($1, $2, $3) ON CONFLICT (ip, port) DO NOTHING`,
+          [m[1].trim(), m[2], Number(m[3] || ZK_PORT)],
+        )
+      }
+      await pool.query(
+        `INSERT INTO public.app_settings (key, value) VALUES ('pointeuses_seeded', '1') ON CONFLICT (key) DO NOTHING`,
+      )
+    }
   })().catch((e) => { tablesReady = null; throw e })
   return tablesReady
 }
@@ -352,6 +370,10 @@ async function syncDevice(d: any, cfg: PointeuseConfig, staff: Map<number, { id:
   const started = Date.now()
   const base = { id: d.id, name: d.name, read: 0, added: 0, unknownIds: [] as number[], days: [] as string[] }
   try {
+    // Vérification rapide (TCP puis UDP) pour ne pas bloquer le cycle sur une pointeuse éteinte.
+    if (!(await tcpOpen(d.ip, d.port, 3000)) && !(await udpReplies([d.ip], d.port, 3000)).size) {
+      throw new Error(`pointeuse injoignable sur ${d.ip}:${d.port} (éteinte, câble, ou autre réseau)`)
+    }
     const raw = await withDevice(d.ip, d.port, 15_000, async (zk) => {
       const info = await zk.getInfo().catch(() => null)
       const logs = await zk.getAttendances()
