@@ -856,321 +856,186 @@ function EmployeesContent() {
         }}
       >
         <DialogContent showCloseButton={false} className="em-form bg-white border-0 w-[95vw] max-w-[95vw] p-0 overflow-hidden gap-0 overflow-y-auto">
-          <DialogHeader className="ef-head">
-            <button type="button" className="ep-x" onClick={() => { setShowAddDialog(false); setShowEditDialog(false); resetForm() }} aria-label="Fermer"><X /></button>
-            <span className="ef-ico">{showAddDialog ? <UserPlus /> : <Edit />}</span>
-            <div>
-              <p className="ep-eye">{showAddDialog ? "Nouvelle fiche" : "Fiche employé"}</p>
-              <DialogTitle className="ef-title">{showAddDialog ? "Ajouter un employé" : "Modifier l'employé"}</DialogTitle>
-            </div>
-          </DialogHeader>
+          {(() => {
+            const filled = [formData.photo, formData.cinPhotoFront, formData.cinPhotoBack, formData.name, formData.email, formData.phone, formData.cin, formData.cnss, formData.department, formData.zktecoId, formData.baseSalary].filter((v) => !!String(v ?? "").trim()).length
+            const pct = Math.round((filled / 11) * 100)
+            return (
+              <DialogHeader className="ef-head">
+                <span className="ep-shine" aria-hidden />
+                <button type="button" className="ep-x" onClick={() => { setShowAddDialog(false); setShowEditDialog(false); resetForm() }} aria-label="Fermer"><X /></button>
+                <div className="ef-top">
+                  <span className="ef-ico">{showAddDialog ? <UserPlus /> : <Edit />}</span>
+                  <div className="ef-tt">
+                    <p className="ep-eye">{showAddDialog ? "Nouvelle fiche" : "Fiche employé"}</p>
+                    <DialogTitle className="ef-title">{showAddDialog ? "Ajouter un employé" : (formData.name || "Modifier l'employé")}</DialogTitle>
+                  </div>
+                </div>
+                <div className="ep-prog" aria-label={`Fiche complétée à ${pct} %`}>
+                  <div><span>Fiche complétée</span><b>{pct} %</b></div>
+                  <p><i style={{ width: `${pct}%` }} /></p>
+                </div>
+              </DialogHeader>
+            )
+          })()}
 
-          <div className="p-5 sm:p-6 md:p-8 space-y-6 sm:space-y-8">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-              <div className="sm:col-span-2 flex flex-col items-center justify-center mb-6">
-                <div className="relative group">
-                  <div className="h-28 w-28 sm:h-32 sm:w-32 rounded-full bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold text-3xl shadow-inner overflow-hidden">
-                    {formData.photo ? (
-                      <img src={formData.photo} alt="Preview" className="w-full h-full object-cover" />
+          <div className="ef-body">
+            {/* 1. Photo et carte d'identité */}
+            <section className="ef-card" style={{ ["--i" as any]: 0 }}>
+              <h3><span>1</span>Photo et carte d'identité</h3>
+              <div className="ef-media">
+                <div className="ef-photo">
+                  <button type="button" className={cn("ef-drop round", formData.photo && "has")} aria-label="Photo de profil" onClick={async () => { const f = await pickFile({ title: "Photo de profil", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleFileChange({ target: { files: [f] } } as any) }}>
+                    {formData.photo ? <img key={formData.photo.slice(-24)} src={formData.photo} alt="Photo de profil" /> : <><Camera /><small>Ajouter</small></>}
+                    <em><Upload /></em>
+                  </button>
+                  <p>Photo de profil</p>
+                </div>
+                {([
+                  ["front", "Recto (face)", formData.cinPhotoFront, handleCinFrontFileChange, "Carte d’identité, recto"],
+                  ["back", "Verso (dos)", formData.cinPhotoBack, handleCinBackFileChange, "Carte d’identité, verso"],
+                ] as const).map(([k, label, img, onPick, title]) => (
+                  <div className="ef-cin" key={k}>
+                    <div className={cn("ef-drop", img && "has")}>
+                      {img ? (
+                        <img key={String(img).slice(-24)} src={img} alt={title} className="zoom" onClick={() => { setCinPhotoToView(img); setShowCinPhotoDialog(true) }} />
+                      ) : (
+                        <button type="button" className="ef-empty" onClick={async () => { const f = await pickFile({ title, accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) (onPick as any)({ target: { files: [f] } } as any) }}>
+                          <CreditCard /><small>Ajouter</small>
+                        </button>
+                      )}
+                      <button type="button" className="ef-up" aria-label={title} onClick={async () => { const f = await pickFile({ title, accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) (onPick as any)({ target: { files: [f] } } as any) }}>
+                        <Upload />
+                      </button>
+                    </div>
+                    <p>{label}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 2. Informations personnelles */}
+            <section className="ef-card" style={{ ["--i" as any]: 1 }}>
+              <h3><span>2</span>Informations personnelles</h3>
+              <div className="ef-grid">
+                <div className="ef-f">
+                  <label htmlFor="ef-name">Nom complet <i>*</i></label>
+                  <div className="ef-in"><Users />
+                    <Input id="ef-name" placeholder="Ex : Jean Dupont" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
+                  </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-mail">E-mail professionnel</label>
+                  <div className="ef-in"><Mail />
+                    <Input id="ef-mail" type="email" placeholder="jean@gestion.com" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+                  </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-tel">Téléphone</label>
+                  <div className="ef-in"><Phone />
+                    <Input id="ef-tel" inputMode="tel" placeholder="Ex : 20 123 456" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
+                  </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-cin">CIN</label>
+                  <div className="ef-in"><CreditCard />
+                    <Input id="ef-cin" placeholder="Numéro de carte d'identité" value={formData.cin} onChange={(e) => setFormData({ ...formData, cin: e.target.value })} />
+                  </div>
+                </div>
+                <div className="ef-f wide">
+                  <label htmlFor="ef-cnss">CNSS <small className={cn((formData.cnss?.length || 0) === 15 && "ok")}>{formData.cnss?.length || 0}/15</small></label>
+                  <div className="ef-in"><ShieldCheck />
+                    <Input id="ef-cnss" placeholder="Numéro CNSS (15 caractères)" value={formData.cnss} maxLength={15} onChange={(e) => setFormData({ ...formData, cnss: e.target.value.slice(0, 15) })} />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Informations professionnelles */}
+            <section className="ef-card" style={{ ["--i" as any]: 2 }}>
+              <h3><span>3</span>Informations professionnelles</h3>
+              <div className="ef-grid">
+                <div className="ef-f">
+                  <label>Département</label>
+                  <Popover open={openCombobox} onOpenChange={setOpenCombobox}>
+                    <PopoverTrigger asChild>
+                      <Button variant="outline" role="combobox" aria-expanded={openCombobox} className="ef-combo justify-between w-full font-normal hover:bg-white">
+                        <span className="ef-cv"><Building2 />{formData.department ? formData.department : <em>Sélectionner un département…</em>}</span>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[300px] p-0 shadow-xl" align="start">
+                      <Command>
+                        <CommandInput placeholder="Rechercher ou créer..." onValueChange={setSearchValue} />
+                        <CommandList>
+                          <CommandEmpty>
+                            <div className="p-2">
+                              <p className="text-sm text-gray-500 mb-2">Aucun département trouvé.</p>
+                              <Button variant="outline" size="sm" className="w-full justify-start text-left text-[#0a6a45] border-[#cfe3d8] hover:bg-[#eaf6ef]" onClick={() => { setFormData({ ...formData, department: searchValue }); setOpenCombobox(false) }}>
+                                Créer "{searchValue}"
+                              </Button>
+                            </div>
+                          </CommandEmpty>
+                          <CommandGroup>
+                            {uniqueDepartments.map((dept) => (
+                              <CommandItem key={dept} value={dept} onSelect={() => { setFormData({ ...formData, department: dept }); setOpenCombobox(false) }}>
+                                <Check className={cn("mr-2 h-4 w-4", formData.department === dept ? "opacity-100" : "opacity-0")} />
+                                {dept}
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+                <div className="ef-f">
+                  <label>Rôle</label>
+                  <div className="ef-roles" role="radiogroup" aria-label="Rôle">
+                    {([["user", "Employé"], ["manager", "Manager"]] as const).map(([v, l]) => (
+                      <button key={v} type="button" role="radio" aria-checked={formData.role === v} className={cn(formData.role === v && "on")} onClick={() => setFormData({ ...formData, role: v as any })}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-zk">ID pointeuse (ZKTeco)</label>
+                  <div className="ef-in"><Fingerprint />
+                    <Input id="ef-zk" inputMode="numeric" placeholder="Identifiant sur la pointeuse" value={formData.zktecoId} onChange={(e) => setFormData({ ...formData, zktecoId: e.target.value })} />
+                  </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-sal">Salaire de base (TND)</label>
+                  <div className="ef-in"><DollarSign />
+                    {(currentUser?.role === 'admin' || permissions.employees?.view_salary) ? (
+                      <Input id="ef-sal" type="number" placeholder="Ex : 1200.00" value={formData.baseSalary} onChange={(e) => setFormData({ ...formData, baseSalary: e.target.value })} />
                     ) : (
-                      <Camera className="h-10 w-10 opacity-20" />
+                      <Input id="ef-sal" type="text" value="••••••" disabled className="cursor-not-allowed" />
                     )}
                   </div>
-                  <button type="button" aria-label="Photo de profil" className="absolute bottom-0 right-0 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Photo de profil", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleFileChange({ target: { files: [f] } } as any) }}>
-                    <Upload className="h-5 w-5" />
-                  </button>
-                </div>
-                <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Photo de profil</p>
-              </div>
-
-              {/* CIN Photos Upload - Front and Back */}
-              <div className="sm:col-span-2">
-                <p className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54] mb-4 text-center">
-                  Photos de la CIN (Recto & Verso)
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Front */}
-                  <div className="flex flex-col items-center">
-                    <div className="relative group">
-                      <div className="h-40 w-64 rounded-lg bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold shadow-inner overflow-hidden">
-                        {formData.cinPhotoFront ? (
-                          <img
-                            src={formData.cinPhotoFront}
-                            alt="CIN Recto"
-                            className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
-                            onClick={() => {
-                              setCinPhotoToView(formData.cinPhotoFront)
-                              setShowCinPhotoDialog(true)
-                            }}
-                          />
-                        ) : (
-                          <div className="text-center">
-                            <CreditCard className="h-12 w-12 mx-auto opacity-20 mb-2" />
-                            <p className="text-xs opacity-50">Recto</p>
-                          </div>
-                        )}
-                      </div>
-                      <button type="button" aria-label="Carte d’identitÃ©, recto" className="absolute bottom-2 right-2 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Carte d’identitÃ©, recto", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleCinFrontFileChange({ target: { files: [f] } } as any) }}>
-                        <Upload className="h-5 w-5" />
-                      </button>
-                    </div>
-                    <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Recto (Face)</p>
-                  </div>
-
-                  {/* Back */}
-                  <div className="flex flex-col items-center">
-                    <div className="relative group">
-                      <div className="h-40 w-64 rounded-lg bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold shadow-inner overflow-hidden">
-                        {formData.cinPhotoBack ? (
-                          <img
-                            src={formData.cinPhotoBack}
-                            alt="CIN Verso"
-                            className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
-                            onClick={() => {
-                              setCinPhotoToView(formData.cinPhotoBack)
-                              setShowCinPhotoDialog(true)
-                            }}
-                          />
-                        ) : (
-                          <div className="text-center">
-                            <CreditCard className="h-12 w-12 mx-auto opacity-20 mb-2" />
-                            <p className="text-xs opacity-50">Verso</p>
-                          </div>
-                        )}
-                      </div>
-                      <button type="button" aria-label="Carte d’identitÃ©, verso" className="absolute bottom-2 right-2 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Carte d’identitÃ©, verso", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleCinBackFileChange({ target: { files: [f] } } as any) }}>
-                        <Upload className="h-5 w-5" />
-                      </button>
-                    </div>
-                    <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Verso (Dos)</p>
-                  </div>
                 </div>
               </div>
+            </section>
 
-              <div className="sm:col-span-2">
-                <label className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54]">
-                  Information Personnelle
-                </label>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Nom complet</label>
-                <Input
-                  placeholder="Ex: Jean Dupont"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Email professionnel</label>
-                <Input
-                  type="email"
-                  placeholder="jean@gestion.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Téléphone</label>
-                <Input
-                  placeholder="Ex: 20 123 456"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">CIN</label>
-                <Input
-                  placeholder="Numéro de carte d'identité"
-                  value={formData.cin}
-                  onChange={(e) => setFormData({ ...formData, cin: e.target.value })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">
-                  CNSS <span className="text-xs text-[#1f6f54]/60">({formData.cnss?.length || 0}/15)</span>
-                </label>
-                <Input
-                  placeholder="Numéro CNSS (15 caractères)"
-                  value={formData.cnss}
-                  maxLength={15}
-                  onChange={(e) => setFormData({ ...formData, cnss: e.target.value.slice(0, 15) })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="sm:col-span-2 mt-2">
-                <label className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54]">
-                  Information Professionnelle
-                </label>
-              </div>
-
-              <div className="space-y-2 flex flex-col">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Département</label>
-                <Popover open={openCombobox} onOpenChange={setOpenCombobox}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      role="combobox"
-                      aria-expanded={openCombobox}
-                      className="justify-between w-full h-12 sm:h-14 text-base sm:text-lg border-[#b9cfc4]/30 bg-white font-normal hover:bg-white"
-                    >
-                      {formData.department
-                        ? formData.department
-                        : "Sélectionner un département..."}
-                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-[300px] p-0 shadow-xl" align="start">
-                    <Command>
-                      <CommandInput placeholder="Rechercher ou créer..." onValueChange={setSearchValue} />
-                      <CommandList>
-                        <CommandEmpty>
-                          <div className="p-2">
-                            <p className="text-sm text-gray-500 mb-2">Aucun département trouvé.</p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="w-full justify-start text-left text-blue-600 border-blue-200 hover:bg-blue-50"
-                              onClick={() => {
-                                setFormData({ ...formData, department: searchValue })
-                                setOpenCombobox(false)
-                              }}
-                            >
-                              Créer "{searchValue}"
-                            </Button>
-                          </div>
-                        </CommandEmpty>
-                        <CommandGroup>
-                          {uniqueDepartments.map((dept) => (
-                            <CommandItem
-                              key={dept}
-                              value={dept}
-                              onSelect={(currentValue) => {
-                                setFormData({ ...formData, department: dept }) // Use dept not currentValue (lowercased)
-                                setOpenCombobox(false)
-                              }}
-                            >
-                              <Check
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  formData.department === dept ? "opacity-100" : "opacity-0"
-                                )}
-                              />
-                              {dept}
-                            </CommandItem>
-                          ))}
-                        </CommandGroup>
-                      </CommandList>
-                    </Command>
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Rôle</label>
-                <Select
-                  value={formData.role}
-                  onValueChange={(value: any) => setFormData({ ...formData, role: value })}
-                >
-                  <SelectTrigger className="bg-white border-[#b9cfc4]/30 h-12 sm:h-14 text-base sm:text-lg">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="user" className="text-base sm:text-lg py-3">
-                      Employé
-                    </SelectItem>
-                    <SelectItem value="manager" className="text-base sm:text-lg py-3">
-                      Manager
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">ID ZKTeco</label>
-                <Input
-                  placeholder="Identifiant pointeuse"
-                  value={formData.zktecoId}
-                  onChange={(e) => setFormData({ ...formData, zktecoId: e.target.value })}
-                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-base sm:text-lg font-medium text-[#12332a]">Salaire de base (TND)</label>
-                {(currentUser?.role === 'admin' || permissions.employees?.view_salary) ? (
-                  <Input
-                    type="number"
-                    placeholder="Ex: 1200.00"
-                    value={formData.baseSalary}
-                    onChange={(e) => setFormData({ ...formData, baseSalary: e.target.value })}
-                    className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
-                  />
-                ) : (
-                  <Input
-                    type="text"
-                    value="******"
-                    disabled
-                    className="bg-gray-100 border-[#b9cfc4]/30 h-12 sm:h-14 text-base sm:text-lg cursor-not-allowed"
-                  />
-                )}
-              </div>
-
-            </div>
-
-            <div className="sm:col-span-2 pt-6 mt-4 border-t border-[#b9cfc4]/20">
+            {/* 4. Horaires */}
+            <section className="ef-card" style={{ ["--i" as any]: 3 }}>
+              <h3><span>4</span>Horaires</h3>
               <WeekHours userId={showEditDialog && selectedEmployee ? Number(selectedEmployee.id) : null} />
-            </div>
+            </section>
           </div>
 
-          <DialogFooter className="p-5 sm:p-6 md:p-8 bg-[#f4f8f5] border-t border-[#b9cfc4]/20">
-            <div className="ef-bar flex flex-col-reverse sm:flex-row w-full items-center justify-between gap-4">
-              {/* Delete Button (Only in Edit Mode) */}
+          <DialogFooter className="ef-foot">
+            <div className="ef-bar flex flex-row w-full items-center justify-between gap-3">
               {!showAddDialog && currentUser?.role === "admin" && (
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  aria-label="Supprimer l'employé" className="ef-del text-red-600 hover:text-red-700 hover:bg-red-50 h-10 sm:h-12 px-4 w-full sm:w-auto"
-                >
+                <Button variant="ghost" onClick={() => setShowDeleteConfirm(true)} aria-label="Supprimer l'employé" className="ef-del text-red-600 hover:text-red-700 hover:bg-red-50">
                   <Trash2 className="mr-2 h-5 w-5" />
-                  <span className="ef-del-t">Supprimer l'employé</span>
+                  <span className="ef-del-t">Supprimer</span>
                 </Button>
               )}
-
-              <div className="ef-acts flex flex-col sm:flex-row flex-1 justify-end gap-3 sm:gap-4 w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowAddDialog(false)
-                    setShowEditDialog(false)
-                    resetForm()
-                  }}
-                  className="border-[#b9cfc4]/50 text-[#4d665d] hover:bg-white h-10 sm:h-12 text-base w-full sm:w-auto"
-                >
+              <div className="ef-acts flex flex-row flex-1 justify-end gap-3">
+                <Button variant="outline" onClick={() => { setShowAddDialog(false); setShowEditDialog(false); resetForm() }} className="ef-cancel">
                   Annuler
                 </Button>
-                <Button
-                  onClick={showAddDialog ? handleAddEmployee : handleUpdateEmployee}
-                  className="bg-[#1f6f54] hover:bg-[#175542] text-white shadow-md h-10 sm:h-12 text-base w-full sm:w-auto sm:min-w-[160px] flex items-center justify-center"
-                  disabled={!formData.name || isSaving}
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Enregistrement...
-                    </>
-                  ) : (
-                    showAddDialog ? "Créer le profil" : "Enregistrer"
-                  )}
+                <Button onClick={showAddDialog ? handleAddEmployee : handleUpdateEmployee} className="ef-save" disabled={!formData.name || isSaving}>
+                  {isSaving ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" />Enregistrement…</>) : (<><Check className="mr-2 h-5 w-5" />{showAddDialog ? "Créer le profil" : "Enregistrer"}</>)}
                 </Button>
               </div>
             </div>
@@ -1185,25 +1050,39 @@ function EmployeesContent() {
             const e = selectedEmployee
             const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
             const cin = cinData?.getCinCard
+            const hasDept = !!e.department && e.department !== "Non assigné"
+            const checks = [e.photo, e.email, e.phone, e.cin, e.cnss, e.baseSalary > 0, e.zktecoId, e.isFixed || e.isCoupure, hasDept]
+            const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100)
+            const tile = (i: number, icon: React.ReactNode, label: string, value: React.ReactNode, opts: { wide?: boolean; tone?: string; empty?: boolean } = {}) => (
+              <div className={cn("ep-tile", opts.wide && "wide", opts.empty && "empty")} style={{ ["--i" as any]: i }} data-tone={opts.tone || "green"}>
+                <span className="ic">{icon}</span>
+                <div><dt>{label}</dt><dd>{value}</dd></div>
+              </div>
+            )
             return (
               <>
                 <div className={cn("ep-head", e.is_blocked && "off")}>
+                  <span className="ep-shine" aria-hidden />
                   <button type="button" className="ep-x" onClick={() => setShowProfileDialog(false)} aria-label="Fermer"><X /></button>
                   <p className="ep-eye">Fiche employé</p>
                   <div className="ep-who">
                     <div className="ep-ava">
-                      {e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0)}</span>}
+                      {e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}
                       {e.status === "IN" && <i />}
                     </div>
                     <div className="ep-name">
                       <DialogTitle asChild><h2>{e.name}</h2></DialogTitle>
                       <p>
-                        <span className="ep-chip">{e.department}</span>
+                        <span className={cn("ep-chip", !hasDept && "dim")}><Building2 />{hasDept ? e.department : "Sans département"}</span>
                         <RoleBadge role={e.role} />
                         <span className={cn("ep-chip", e.status === "IN" ? "in" : "out")}>{e.status === "IN" ? "Présent" : "Absent"}</span>
-                        {e.is_blocked && <span className="ep-chip lock">Accès bloqué</span>}
+                        {e.is_blocked && <span className="ep-chip lock"><Lock />Accès bloqué</span>}
                       </p>
                     </div>
+                  </div>
+                  <div className="ep-prog" aria-label={`Fiche complétée à ${pct} %`}>
+                    <div><span>Fiche complétée</span><b>{pct} %</b></div>
+                    <p><i style={{ width: `${pct}%` }} /></p>
                   </div>
                   <div className="ep-quick">
                     {e.phone && <a href={`tel:${e.phone}`}><Phone />Appeler</a>}
@@ -1212,30 +1091,30 @@ function EmployeesContent() {
                 </div>
 
                 <div className="ep-body">
-                  <p className="ep-sec">Coordonnées</p>
-                  <dl className="em-info ep-info">
-                    <div className="wide"><dt><Mail />E-mail</dt><dd title={e.email}>{e.email || <em>Non renseigné</em>}</dd></div>
-                    <div><dt><Phone />Téléphone</dt><dd>{e.phone || <em>Non renseigné</em>}</dd></div>
-                    <div><dt><CreditCard />CIN</dt><dd>{e.cin || <em>Non renseigné</em>}</dd></div>
+                  <p className="ep-sec" style={{ ["--i" as any]: 0 }}>Coordonnées</p>
+                  <dl className="ep-tiles">
+                    {tile(1, <Mail />, "E-mail", e.email ? <span title={e.email}>{e.email}</span> : <em>Non renseigné</em>, { wide: true, tone: "blue", empty: !e.email })}
+                    {tile(2, <Phone />, "Téléphone", e.phone || <em>Non renseigné</em>, { tone: "blue", empty: !e.phone })}
+                    {tile(3, <CreditCard />, "CIN", e.cin || <em>Non renseigné</em>, { tone: "blue", empty: !e.cin })}
                   </dl>
 
-                  <p className="ep-sec">Travail</p>
-                  <dl className="em-info ep-info">
-                    <div><dt><DollarSign />Salaire de base</dt><dd>{seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString('fr-FR')} TND` : <em>Non défini</em>) : <span className="em-hide">••••••</span>}</dd></div>
-                    <div><dt><Fingerprint />ID pointeuse</dt><dd>{e.zktecoId || <em>Non défini</em>}</dd></div>
-                    <div><dt><ShieldCheck />CNSS</dt><dd>{e.cnss ? <span className="em-ok">{e.cnss}</span> : <em>Non défini</em>}</dd></div>
-                    <div><dt><Clock />Horaire</dt><dd className="wrap">
+                  <p className="ep-sec" style={{ ["--i" as any]: 4 }}>Travail</p>
+                  <dl className="ep-tiles">
+                    {tile(5, <Fingerprint />, "ID pointeuse", e.zktecoId ? <b className="ep-id">#{e.zktecoId}</b> : <em>Non défini</em>, { tone: "gold", empty: !e.zktecoId })}
+                    {tile(6, <DollarSign />, "Salaire de base", seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString('fr-FR')} TND` : <em>Non défini</em>) : <span className="em-hide">••••••</span>, { tone: "gold", empty: seeSalary && !(e.baseSalary > 0) })}
+                    {tile(7, <ShieldCheck />, "CNSS", e.cnss ? <span className="em-ok">{e.cnss}</span> : <em>Non défini</em>, { empty: !e.cnss })}
+                    {tile(8, <Clock />, "Horaire", <span className="wrap">
                       {e.isCoupure
                         ? <>{e.p1_in?.slice(0, 5)} – {e.p1_out?.slice(0, 5)}<br />{e.p2_in?.slice(0, 5)} – {e.p2_out?.slice(0, 5)}</>
                         : e.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>}
                       {(e.isFixed || e.isCoupure) && <small>{e.isCoupure ? "Mode coupure" : "Mode fixe"}</small>}
-                    </dd></div>
+                    </span>, { empty: !(e.isFixed || e.isCoupure) })}
                   </dl>
 
                   {(cin?.cin_photo_front || cin?.cin_photo_back) && (
                     <>
-                      <p className="ep-sec">Carte d'identité</p>
-                      <div className="ep-docs">
+                      <p className="ep-sec" style={{ ["--i" as any]: 9 }}>Carte d'identité</p>
+                      <div className="ep-docs" style={{ ["--i" as any]: 10 }}>
                         {cin.cin_photo_front && (
                           <button type="button" onClick={() => { setCinPhotoToView(cin.cin_photo_front); setShowCinPhotoDialog(true) }}>
                             <img src={cin.cin_photo_front} alt="Carte d'identité, recto" /><span>Recto</span>
@@ -1635,5 +1514,121 @@ const EM_CSS = `
 }
 @media (min-width:1280px){.em-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
 @media (min-width:1800px){.em-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* ── Fenêtres employé : nouvelle mise en page et animations ── */
+@keyframes emPop{0%{opacity:0;transform:translateY(28px) scale(.94)}60%{opacity:1;transform:translateY(-4px) scale(1.01)}100%{opacity:1;transform:none}}
+@keyframes emRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes emAva{0%{opacity:0;transform:scale(.5) rotate(-12deg)}70%{transform:scale(1.08) rotate(3deg)}100%{opacity:1;transform:none}}
+@keyframes emSpin{to{transform:rotate(360deg)}}
+@keyframes emSweep{0%{transform:translateX(-120%) skewX(-18deg)}100%{transform:translateX(260%) skewX(-18deg)}}
+@keyframes emFloat{0%,100%{transform:translate(0,0)}50%{transform:translate(-30px,18px)}}
+@keyframes emFill{from{width:0}}
+@keyframes emFade{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
+@keyframes emWiggle{0%,100%{transform:none}30%{transform:translateY(-3px) rotate(-6deg)}60%{transform:translateY(-1px) rotate(4deg)}}
+body:has(.em-prof[data-state="open"],.em-form[data-state="open"]) [data-slot="dialog-overlay"]{background:rgba(3,28,19,.5)!important;-webkit-backdrop-filter:blur(7px) saturate(1.2);backdrop-filter:blur(7px) saturate(1.2)}
+.em-prof[data-state="open"],.em-form[data-state="open"]{animation:emPop .55s cubic-bezier(.2,.9,.25,1) both!important}
+.ep-head:before,.ef-head:before{animation:emFloat 9s ease-in-out infinite}
+.ep-shine{position:absolute!important;z-index:0!important;top:0;bottom:0;left:0;width:38%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent);animation:emSweep 1.4s .35s cubic-bezier(.4,0,.2,1) both;pointer-events:none}
+.ep-ava{animation:emAva .7s .12s cubic-bezier(.2,.9,.3,1.2) both}
+.ep-ava:before{content:"";position:absolute;inset:-7px;border-radius:34px;background:conic-gradient(from var(--a,0deg),#e9c877,rgba(233,200,119,0) 35%,#3ff0a0 60%,rgba(63,240,160,0) 85%,#e9c877);z-index:-1;padding:3px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);pointer-events:none;animation:emRing 5s linear infinite}
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes emRing{to{--a:360deg}}
+.ep-ava i{animation:emPulse 2s ease-in-out infinite}
+.ep-name h2,.ep-name p,.ep-eye{animation:emRise .5s both}
+.ep-name h2{animation-delay:.18s}.ep-name p{animation-delay:.26s}
+.ep-chip svg{width:13px;height:13px}
+.ep-chip.dim{color:rgba(255,255,255,.7)!important;border-style:dashed!important}
+.ep-prog{margin-top:16px;animation:emRise .5s .32s both}
+.ep-prog>div{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.75)}
+.ep-prog b{color:#e9c877;letter-spacing:0;font-size:13px}
+.ep-prog p{margin:7px 0 0;height:7px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+.ep-prog i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#3ff0a0,#e9c877);box-shadow:0 0 12px rgba(233,200,119,.6);animation:emFill 1.1s .45s cubic-bezier(.2,.8,.2,1) both;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.ep-quick{animation:emRise .5s .38s both}
+.ep-sec{animation:emRise .45s both;animation-delay:calc(var(--i,0) * 55ms + .25s)}
+.ep-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.ep-tile{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;border-radius:18px;background:#fbfdfc;border:1px solid #e1eee7;animation:emRise .5s both;animation-delay:calc(var(--i,0) * 55ms + .25s);transition:transform .18s,box-shadow .18s,border-color .18s}
+.ep-tile.wide{grid-column:1/-1}
+.ep-tile:hover{transform:translateY(-2px);border-color:#bfe0cf;box-shadow:0 14px 26px -20px rgba(5,42,28,.7)}
+.ep-tile .ic{flex:none;width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#e3f5ec,#c9ebd9);color:#0a6a45;transition:transform .25s cubic-bezier(.2,.9,.3,1.4)}
+.ep-tile[data-tone="blue"] .ic{background:linear-gradient(145deg,#e6f0fb,#cfe0f5);color:#1d5c9c}
+.ep-tile[data-tone="gold"] .ic{background:linear-gradient(145deg,#fbf3dc,#f1dfaa);color:#8a6512}
+.ep-tile:hover .ic{transform:scale(1.12) rotate(-6deg)}
+.ep-tile .ic svg{width:18px;height:18px}
+.ep-tile>div{min-width:0;flex:1}
+.ep-tile dt{font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#6b8379}
+.ep-tile dd{margin:3px 0 0;font-size:15.5px;font-weight:800;color:#12332a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ep-tile dd .wrap{white-space:normal;display:block;line-height:1.35}
+.ep-tile dd small{display:block;font-size:11.5px;font-weight:700;color:#0a6a45}
+.ep-tile dd em{font-style:normal;font-weight:700;color:#a9b9b2}
+.ep-tile.empty{background:repeating-linear-gradient(135deg,#fbfdfc 0 10px,#f5f9f7 10px 20px);border-style:dashed}
+.ep-tile.empty .ic{filter:grayscale(.7);opacity:.7}
+.ep-id{display:inline-block;padding:1px 10px;border-radius:9px;background:#0b3d2a;color:#e9c877;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.ep-docs{animation:emRise .5s both;animation-delay:calc(var(--i,0) * 55ms + .25s)}
+.ep-foot{animation:emRise .5s .6s both}
+.ep-foot button.go,.ef-save{position:relative;overflow:hidden}
+.ep-foot button.go:after,.ef-save:after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);transform:translateX(-150%) skewX(-18deg);transition:none}
+.ep-foot button.go:hover:after,.ef-save:hover:not(:disabled):after{transform:translateX(300%) skewX(-18deg);transition:transform .7s ease}
+.ef-head{flex-direction:column!important;align-items:stretch!important;gap:0!important;padding:20px 24px 18px!important}
+.ef-top{display:flex;align-items:center;gap:14px;padding-right:44px}
+.ef-ico{animation:emAva .6s .1s cubic-bezier(.2,.9,.3,1.2) both}
+.ef-tt{min-width:0;animation:emRise .5s .18s both}
+.ef-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ef-body{padding:18px 20px 22px;display:grid;gap:14px;background:linear-gradient(180deg,#f3f9f6,#fff 220px)}
+.ef-card{background:#fff;border:1px solid #e1eee7;border-radius:22px;padding:16px 18px 18px;box-shadow:0 1px 2px rgba(5,42,28,.04),0 18px 36px -30px rgba(5,42,28,.55);animation:emRise .55s both;animation-delay:calc(var(--i,0) * 80ms + .2s);transition:border-color .2s,box-shadow .2s}
+.ef-card:focus-within{border-color:#9fd6bb;box-shadow:0 0 0 4px rgba(18,168,106,.08),0 22px 40px -30px rgba(5,42,28,.6)}
+.ef-card h3{margin:0 0 14px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:800;color:#12332a}
+.ef-card h3 span{width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:800;background:linear-gradient(145deg,#12a86a,#0a5c3d);color:#fff;box-shadow:0 6px 12px -6px rgba(10,92,61,.9)}
+.ef-card:focus-within h3 span{background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05}
+.ef-media{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.ef-photo,.ef-cin{display:flex;flex-direction:column;align-items:center;min-width:0}
+.ef-photo p,.ef-cin p{margin:8px 0 0;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#b08a2e}
+.ef-drop{position:relative;width:100%;aspect-ratio:16/10;border-radius:18px;border:2px dashed #b9dcc9;background:linear-gradient(145deg,#f6fbf8,#eaf6ef);display:flex;align-items:center;justify-content:center;overflow:hidden;color:#0a6a45;transition:border-color .2s,transform .2s,box-shadow .2s,background .2s}
+.ef-drop.round{width:124px;height:124px;aspect-ratio:auto;border-radius:34px;padding:0;cursor:pointer;flex-direction:column;gap:4px;font:inherit}
+.ef-drop:hover{border-color:#12a86a;transform:translateY(-2px);box-shadow:0 16px 28px -20px rgba(5,42,28,.7);background:linear-gradient(145deg,#f0faf5,#dcf1e6)}
+.ef-drop.has{border-style:solid;border-color:#e9c877;box-shadow:0 0 0 3px #fff inset}
+.ef-drop img{width:100%;height:100%;object-fit:cover;display:block;animation:emFade .45s both}
+.ef-drop img.zoom{cursor:zoom-in}
+.ef-drop>svg,.ef-empty svg{width:30px;height:30px;opacity:.55;transition:opacity .2s}
+.ef-drop:hover>svg,.ef-drop:hover .ef-empty svg{opacity:.9;animation:emWiggle .6s}
+.ef-drop small,.ef-empty small{font-size:12px;font-weight:800;color:#0a6a45;opacity:.8}
+.ef-empty{all:unset;box-sizing:border-box;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.ef-drop.round>em,.ef-up{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:12px;border:2px solid #fff;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#12a86a,#0a5c3d);color:#fff;box-shadow:0 8px 16px -8px rgba(10,92,61,.9);cursor:pointer;transition:transform .2s cubic-bezier(.2,.9,.3,1.4)}
+.ef-drop.round>em{right:4px;bottom:4px}
+.ef-drop:hover>em,.ef-up:hover{transform:scale(1.12) translateY(-1px)}
+.ef-drop.round>em svg,.ef-up svg{width:16px;height:16px}
+.ef-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.ef-f{display:flex;flex-direction:column;gap:7px;min-width:0}
+.ef-f.wide{grid-column:1/-1}
+.ef-f>label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#12332a}
+.ef-f>label i{font-style:normal;color:#d24b3e}
+.ef-f>label small{margin-left:auto;padding:1px 8px;border-radius:999px;background:#eef4f1;color:#6b8379;font-size:11.5px;font-weight:800;transition:background .2s,color .2s}
+.ef-f>label small.ok{background:#dff5ea;color:#0a6a45}
+.ef-in{position:relative}
+.ef-in>svg{position:absolute;left:14px;top:50%;width:17px;height:17px;transform:translateY(-50%);color:#8aa59a;pointer-events:none;z-index:1;transition:color .2s,transform .2s}
+.ef-in:focus-within>svg{color:#0a6a45;transform:translateY(-50%) scale(1.12)}
+.em-form .ef-in [data-slot="input"]{padding-left:42px!important}
+.em-form .ef-combo{height:48px!important;border-radius:14px!important;border:1px solid #cfe3d8!important;background:#fbfdfc!important;font-size:15px!important;box-shadow:none!important;padding:0 14px!important}
+.ef-cv{display:flex;align-items:center;gap:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ef-cv svg{width:17px;height:17px;color:#8aa59a;flex:none}
+.ef-cv em{font-style:normal;color:#8aa59a}
+.ef-roles{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:4px;height:48px;border-radius:14px;background:#eef6f2;border:1px solid #cfe3d8}
+.ef-roles button{border:0;border-radius:10px;background:none;font:inherit;font-size:14.5px;font-weight:800;color:#4d665d;cursor:pointer;transition:background .25s,color .25s,box-shadow .25s,transform .15s}
+.ef-roles button:hover:not(.on){color:#0a6a45}
+.ef-roles button:active{transform:scale(.97)}
+.ef-roles button.on{background:linear-gradient(155deg,#12a86a,#0a6a45);color:#fff;box-shadow:0 8px 16px -10px rgba(10,106,69,.9)}
+.em-form [data-slot="dialog-footer"].ef-foot{animation:emRise .5s .5s both}
+.em-form .ef-cancel{height:46px;padding:0 20px;border-radius:14px;border-color:#cfe3d8!important;color:#4d665d}
+.em-form .ef-save{height:46px;min-width:170px;padding:0 22px;border-radius:14px;color:#fff;border:1px solid #0a6a45;background:linear-gradient(155deg,#12a86a,#0a6a45)!important;box-shadow:0 12px 22px -14px rgba(10,106,69,.95),inset 0 1px 0 rgba(255,255,255,.22);transition:filter .15s,transform .15s}
+.em-form .ef-save:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
+.em-form .ef-del{height:46px;border-radius:14px}
+@media (max-width:640px){
+.ef-body{padding:12px 10px 16px;gap:10px}.ef-card{padding:14px 14px 16px;border-radius:18px}
+.ef-media{grid-template-columns:1fr 1fr;gap:12px}.ef-photo{grid-column:1/-1}
+.ef-grid,.ep-tiles{grid-template-columns:1fr}
+.ef-head{padding:16px 18px 16px!important}
+.em-form .ef-save{min-width:0}
+}
+@media (prefers-reduced-motion:reduce){
+.em-prof,.em-form,.em-prof *,.em-form *,.em-prof *:before,.em-form *:before{animation:none!important;transition:none!important}
+}
 @media (prefers-reduced-motion:reduce){.em-kpi>span.live i{animation:none}.em-card{transition:none}}
 `
