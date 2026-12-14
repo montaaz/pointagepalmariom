@@ -290,6 +290,9 @@ as_app "pm2 delete pointage-web pointage-face >/dev/null 2>&1 || true; pm2 start
 # PM2 redémarre tout seul au démarrage du serveur.
 pm2 startup systemd -u "$APP_USER" --hp "$APP_HOME" >/dev/null
 systemctl enable "pm2-$APP_USER" >/dev/null 2>&1 || true
+# « pm2 startup » lancé en root démarre un PM2 root vide (doublon inutile dans « ps ») :
+# on l'arrête seulement s'il ne gère aucune application.
+if [ "$(pm2 jlist 2>/dev/null | tr -d '[:space:]')" = "[]" ]; then pm2 kill >/dev/null 2>&1 || true; fi
 # Raccourci pour root : « pointage ls », « pointage logs », « pointage restart all »…
 cat > /usr/local/bin/pointage <<EOF
 #!/bin/sh
