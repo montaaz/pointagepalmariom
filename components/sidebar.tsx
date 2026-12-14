@@ -1,6 +1,6 @@
 "use client"
 
-import { Home, Users, Clock, DollarSign, Calendar, Settings, LogOut, BarChart3, Menu, X, BookOpen, FileText, XCircle, Lock, Package, Palmtree, FileSpreadsheet, ClipboardList } from "lucide-react"
+import { Home, Users, Clock, DollarSign, Calendar, Settings, LogOut, BarChart3, Menu, X, BookOpen, FileText, XCircle, Lock, Package, Palmtree, FileSpreadsheet, ClipboardList, Fingerprint } from "lucide-react"
 import { useModules } from "@/hooks/use-modules"
 import Link from "next/link"
 import Image from "next/image"
@@ -82,6 +82,7 @@ export function Sidebar() {
 
     // Admin only - no dynamic permission needed (or hardcoded true)
     { name: "Gestion Accès", href: "/management", icon: Users, roles: ["admin"], section: "Administration" },
+    { name: "Pointeuses", href: "/pointeuses", icon: Fingerprint, roles: ["admin"] },
     { name: "Modules", href: "/modules", icon: Package, roles: ["admin"] },
     { name: "Paramètres", href: "/settings", icon: Settings, roles: ["admin", "manager", "user"] },
   ]

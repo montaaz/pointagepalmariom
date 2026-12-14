@@ -64,7 +64,7 @@ export const MODULES: ModuleDef[] = [
   },
   {
     key: "admin", name: "Administration", tier: "base", priceHT: 0,
-    routes: ["/management", "/settings", "/notifications", "/modules"],
+    routes: ["/management", "/settings", "/notifications", "/modules", "/pointeuses"],
     description: "Comptes, permissions, notifications et paramètres.",
     features: ["Comptes gérants", "Permissions détaillées", "Notifications"],
   },

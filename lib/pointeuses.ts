@@ -1,0 +1,512 @@
+/**
+ * POINTEUSES ZKTeco — connexion directe du serveur aux pointeuses (port 4370, TCP puis UDP).
+ *
+ *  - scanNetwork()        cherche les pointeuses sur les réseaux locaux du serveur (ou une plage donnée)
+ *  - syncAll() / syncOne() lit les pointages de chaque pointeuse et écrit chaque empreinte dans la
+ *                         table du jour public."YYYY_MM_DD" (zktime_id = numéro de l'employé dans la
+ *                         pointeuse = users.zktime_id), puis recalcule présences, retards, absences et paie
+ *                         avec l'opération syncAttendance de l'API (clé machine).
+ *  - startPointeuseSync() boucle automatique, lancée au démarrage du serveur (instrumentation.ts).
+ *
+ * Une empreinte déjà enregistrée n'est jamais écrite deux fois (même employé, même seconde).
+ * Rien n'est effacé dans la pointeuse.
+ */
+import net from "node:net"
+import dgram from "node:dgram"
+import os from "node:os"
+import { randomBytes } from "node:crypto"
+import createPool from "./db"
+
+const pool = createPool()
+const ZK_PORT = 4370
+const LOCK_KEY = 4370_2026 // verrou PostgreSQL : une seule synchronisation à la fois, même avec plusieurs processus
+
+export type PointeuseConfig = { auto: boolean; intervalSeconds: number; historyDays: number }
+export const DEFAULT_CONFIG: PointeuseConfig = { auto: true, intervalSeconds: 60, historyDays: 31 }
+const CONFIG_KEY = "pointeuses_config"
+
+export type SyncResult = {
+  id: number; name: string; ok: boolean; error?: string
+  read: number; added: number; unknownIds: number[]; days: string[]; ms: number
+}
+export type ScanHit = {
+  ip: string; port: number; protocol: "tcp" | "udp"; serial: string | null; name: string | null
+  users: number | null; logs: number | null; added: boolean; error?: string
+}
+
+// État partagé entre la boucle (instrumentation) et les routes de l'API : Next peut charger ce
+// fichier plusieurs fois, l'état vit donc sur globalThis.
+type State = {
+  timer: NodeJS.Timeout | null; started: boolean; running: boolean; lastRunAt: string | null
+  lastResults: SyncResult[]; lastRecompute: string | null; recomputeError: string | null; pendingDays: Set<string>
+}
+const g = globalThis as any
+const state: State = g.__pointeuses ??= {
+  timer: null, started: false, running: false, lastRunAt: null, lastResults: [], lastRecompute: null, recomputeError: null, pendingDays: new Set<string>(),
+}
+
+// ------------------------------------------------------------------ tables
+let tablesReady: Promise<void> | null = null
+export function ensurePointeuseTables() {
+  tablesReady ??= (async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.pointeuses (
+        id            SERIAL PRIMARY KEY,
+        name          VARCHAR(120) NOT NULL,
+        ip            VARCHAR(64)  NOT NULL,
+        port          INTEGER      NOT NULL DEFAULT ${ZK_PORT},
+        enabled       BOOLEAN      NOT NULL DEFAULT TRUE,
+        serial        VARCHAR(120),
+        model         VARCHAR(120),
+        users_count   INTEGER,
+        logs_count    INTEGER,
+        last_sync_at  TIMESTAMP,
+        last_ok_at    TIMESTAMP,
+        last_error    TEXT,
+        last_read     INTEGER DEFAULT 0,
+        last_added    INTEGER DEFAULT 0,
+        last_punch_at TIMESTAMP,
+        unknown_ids   TEXT,
+        created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (ip, port)
+      );
+      CREATE TABLE IF NOT EXISTS public.app_settings (
+        key        VARCHAR(100) PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `)
+  })().catch((e) => { tablesReady = null; throw e })
+  return tablesReady
+}
+
+export async function getConfig(): Promise<PointeuseConfig> {
+  await ensurePointeuseTables()
+  const row = (await pool.query(`SELECT value FROM public.app_settings WHERE key = $1`, [CONFIG_KEY])).rows[0]
+  let saved: Partial<PointeuseConfig> = {}
+  try { saved = row ? JSON.parse(row.value) : {} } catch { saved = {} }
+  return cleanConfig({ ...DEFAULT_CONFIG, ...saved })
+}
+const cleanConfig = (c: any): PointeuseConfig => ({
+  auto: c.auto !== false,
+  intervalSeconds: Math.min(3600, Math.max(15, Math.round(Number(c.intervalSeconds) || DEFAULT_CONFIG.intervalSeconds))),
+  historyDays: Math.min(366, Math.max(1, Math.round(Number(c.historyDays) || DEFAULT_CONFIG.historyDays))),
+})
+export async function saveConfig(c: Partial<PointeuseConfig>) {
+  const next = cleanConfig({ ...(await getConfig()), ...c })
+  await pool.query(
+    `INSERT INTO public.app_settings (key, value, updated_at) VALUES ($1, $2, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [CONFIG_KEY, JSON.stringify(next)])
+  schedule(2_000) // le nouveau rythme s'applique tout de suite
+  return next
+}
+
+export async function listPointeuses() {
+  await ensurePointeuseTables()
+  return (await pool.query(`SELECT * FROM public.pointeuses ORDER BY id`)).rows
+}
+
+// ---------------------------------------------------------- adresses & plages
+const ipToInt = (ip: string) => ip.split(".").reduce((n, p) => (n << 8) + Number(p), 0) >>> 0
+const intToIp = (n: number) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join(".")
+export const isIPv4 = (ip: string) =>
+  /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(ip) && ip.split(".").every((p) => Number(p) <= 255)
+/** Réseaux privés seulement : on ne cherche jamais de pointeuse sur Internet. */
+export const isPrivate = (ip: string) => {
+  const n = ipToInt(ip)
+  return (n >>> 24) === 10 || (n >>> 20) === (172 << 4 | 1) || (n >>> 16) === (192 << 8 | 168) || (n >>> 22) === (100 << 2 | 1)
+}
+
+/** « 192.168.1.0/24 », « 192.168.1.10-60 », « 192.168.1.* » ou une adresse seule. 1024 adresses au plus. */
+export function parseRange(text: string): string[] {
+  const t = text.trim()
+  let from: number, to: number
+  let m: RegExpMatchArray | null
+  if ((m = t.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d{1,2})$/)) && isIPv4(m[1])) {
+    const bits = Number(m[2])
+    if (bits < 22 || bits > 32) throw new Error("Plage trop grande : utilisez /22 à /32 (1024 adresses au plus).")
+    const mask = bits === 32 ? 0xffffffff : (~((1 << (32 - bits)) - 1)) >>> 0
+    from = (ipToInt(m[1]) & mask) >>> 0; to = (from | (~mask >>> 0)) >>> 0
+    if (bits < 31) { from += 1; to -= 1 }
+  } else if ((m = t.match(/^(\d+\.\d+\.\d+)\.\*$/)) && isIPv4(`${m[1]}.0`)) {
+    from = ipToInt(`${m[1]}.1`); to = ipToInt(`${m[1]}.254`)
+  } else if ((m = t.match(/^(\d+\.\d+\.\d+)\.(\d+)-(\d+)$/)) && isIPv4(`${m[1]}.${m[2]}`) && isIPv4(`${m[1]}.${m[3]}`)) {
+    from = ipToInt(`${m[1]}.${m[2]}`); to = ipToInt(`${m[1]}.${m[3]}`)
+  } else if (isIPv4(t)) {
+    from = to = ipToInt(t)
+  } else {
+    throw new Error("Plage non reconnue. Exemples : 192.168.1.0/24, 192.168.1.10-60, 192.168.1.*")
+  }
+  if (to < from) [from, to] = [to, from]
+  if (to - from + 1 > 1024) throw new Error("Plage trop grande (1024 adresses au plus).")
+  const out: string[] = []
+  for (let n = from; n <= to; n++) out.push(intToIp(n))
+  if (!out.every(isPrivate)) throw new Error("Seules les adresses de réseau local sont acceptées (10.x, 172.16-31.x, 192.168.x).")
+  return out
+}
+
+/** Les réseaux locaux du serveur (un /24 autour de chaque adresse privée). */
+export function localRanges(): string[] {
+  const seen = new Set<string>()
+  for (const [ifname, list] of Object.entries(os.networkInterfaces())) {
+    // Réseaux internes de Docker, des machines virtuelles et des VPN de type maillage : ignorés.
+    if (/^(docker|br-|veth|virbr|lxc|cni|flannel|tailscale|zt|podman)/.test(ifname)) continue
+    for (const a of list || []) {
+      if (a.family !== "IPv4" || a.internal || !isPrivate(a.address)) continue
+      seen.add(a.address.split(".").slice(0, 3).join(".") + ".*")
+    }
+  }
+  return [...seen].slice(0, 4)
+}
+
+// ------------------------------------------------------------------- sondes
+function tcpOpen(ip: string, port: number, ms: number) {
+  return new Promise<boolean>((resolve) => {
+    const s = net.connect({ host: ip, port })
+    const done = (ok: boolean) => { s.destroy(); resolve(ok) }
+    s.setTimeout(ms, () => done(false))
+    s.once("connect", () => done(true))
+    s.once("error", () => done(false))
+  })
+}
+
+/** Les pointeuses qui ne répondent qu'en UDP : un paquet « connexion » ZKTeco envoyé à toute la plage. */
+async function udpReplies(ips: string[], port: number, ms: number): Promise<Set<string>> {
+  const found = new Set<string>()
+  const utils: any = await import("zkteco-js/src/helper/utils.js")
+  const createUDPHeader = (utils.default || utils).createUDPHeader
+  const packet: Buffer = createUDPHeader(1000 /* CMD_CONNECT */, 0, 0, "")
+  const sock = dgram.createSocket("udp4")
+  await new Promise<void>((resolve) => {
+    sock.on("message", (msg, rinfo) => {
+      found.add(rinfo.address)
+      // Fermer la session que la pointeuse vient d'ouvrir (CMD_EXIT avec son numéro de session).
+      if (msg.length >= 8) sock.send(createUDPHeader(1001, msg.readUInt16LE(4), 0, ""), rinfo.port, rinfo.address, () => { })
+    })
+    sock.on("error", () => resolve())
+    sock.bind(0, () => {
+      for (const ip of ips) sock.send(packet, port, ip, () => { })
+      setTimeout(resolve, ms)
+    })
+  })
+  await new Promise((r) => setTimeout(r, 200)) // laisse partir les CMD_EXIT
+  try { sock.close() } catch { }
+  return found
+}
+
+async function pool_<T, R>(items: T[], size: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let i = 0
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (i < items.length) { const k = i++; out[k] = await fn(items[k]) }
+  }))
+  return out
+}
+
+// --------------------------------------------------------- dialogue pointeuse
+let inport = 5200 + Math.floor(Math.random() * 400)
+// La bibliothèque écrit « TCP connection successful » à chaque connexion : on la fait taire pendant
+// la connexion, avec un compteur car plusieurs pointeuses peuvent être contactées en même temps.
+const realLog = console.log
+let hushed = 0
+const hush = () => { if (hushed++ === 0) console.log = () => { } }
+const unhush = () => { if (hushed > 0 && --hushed === 0) console.log = realLog }
+async function withDevice<T>(ip: string, port: number, timeoutMs: number, job: (zk: any) => Promise<T>): Promise<T> {
+  const mod: any = await import("zkteco-js")
+  const Zk = mod.default || mod
+  inport = inport >= 5999 ? 5200 : inport + 1 // port local UDP différent à chaque connexion
+  const zk = new Zk(ip, port, timeoutMs, inport)
+  let timer: NodeJS.Timeout | undefined
+  const work = (async () => {
+    hush()
+    try { await zk.createSocket() } finally { unhush() }
+    return await job(zk)
+  })()
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("la pointeuse ne répond pas (délai dépassé)")), timeoutMs * 4) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+    await zk.disconnect().catch(() => { })
+  }
+}
+
+const text = (v: any) => (v === undefined || v === null || v === "" ? null : String(v).replace(/\0/g, "").trim() || null)
+const errText = (e: any) => {
+  const m = String(e?.err?.message || e?.message || e || "erreur inconnue")
+  if (/ECONNREFUSED/.test(m)) return "connexion refusée (port fermé ou pointeuse occupée)"
+  if (/EHOSTUNREACH|ENETUNREACH/.test(m)) return "adresse injoignable depuis le serveur"
+  if (/TIMEOUT|délai|timed out/i.test(m)) return "la pointeuse ne répond pas (délai dépassé)"
+  return m.slice(0, 200)
+}
+
+async function identify(ip: string, port: number) {
+  return withDevice(ip, port, 4000, async (zk) => {
+    const info = await zk.getInfo().catch(() => null)
+    const serial = text(await zk.getSerialNumber().catch(() => null))
+    const name = text(await zk.getDeviceName().catch(() => null))
+    return { serial, name, users: info?.userCounts ?? null, logs: info?.logCounts ?? null, protocol: (zk.connectionType || "tcp") as "tcp" | "udp" }
+  })
+}
+
+/** Cherche les pointeuses ZKTeco sur le réseau local du serveur, ou sur la plage donnée. */
+export async function scanNetwork(range?: string): Promise<{ ranges: string[]; scanned: number; hits: ScanHit[] }> {
+  await ensurePointeuseTables()
+  const ranges = range?.trim() ? [range.trim()] : localRanges()
+  if (!ranges.length) throw new Error("Aucun réseau local trouvé sur le serveur. Indiquez une plage, par exemple 192.168.1.0/24.")
+  const ips = [...new Set(ranges.flatMap(parseRange))]
+  const [tcp, udp] = await Promise.all([
+    pool_(ips, 128, async (ip) => ((await tcpOpen(ip, ZK_PORT, 800)) ? ip : null)),
+    udpReplies(ips, ZK_PORT, 2500).catch(() => new Set<string>()),
+  ])
+  const candidates = [...new Set([...tcp.filter(Boolean) as string[], ...udp])].sort((a, b) => ipToInt(a) - ipToInt(b))
+  const known = new Set((await listPointeuses()).map((d: any) => `${d.ip}:${d.port}`))
+  const hits = await pool_(candidates, 4, async (ip): Promise<ScanHit> => {
+    try {
+      const id = await identify(ip, ZK_PORT)
+      return { ip, port: ZK_PORT, ...id, added: known.has(`${ip}:${ZK_PORT}`) }
+    } catch (e) {
+      return { ip, port: ZK_PORT, protocol: udp.has(ip) && !tcp.includes(ip) ? "udp" : "tcp", serial: null, name: null, users: null, logs: null, added: known.has(`${ip}:${ZK_PORT}`), error: errText(e) }
+    }
+  })
+  return { ranges, scanned: ips.length, hits }
+}
+
+export async function addPointeuse(input: { name?: string; ip: string; port?: number }) {
+  await ensurePointeuseTables()
+  const ip = String(input.ip || "").trim()
+  if (!isIPv4(ip)) throw new Error("Adresse IP invalide.")
+  const port = Math.round(Number(input.port) || ZK_PORT)
+  if (port < 1 || port > 65535) throw new Error("Port invalide.")
+  const name = String(input.name || "").trim().slice(0, 120) || `Pointeuse ${ip}`
+  const r = await pool.query(
+    `INSERT INTO public.pointeuses (name, ip, port) VALUES ($1, $2, $3)
+     ON CONFLICT (ip, port) DO UPDATE SET name = EXCLUDED.name, enabled = TRUE RETURNING *`, [name, ip, port])
+  schedule(1_000)
+  return r.rows[0]
+}
+export async function updatePointeuse(id: number, patch: { name?: string; enabled?: boolean; ip?: string; port?: number; reimport?: boolean }) {
+  await ensurePointeuseTables()
+  const cur = (await pool.query(`SELECT * FROM public.pointeuses WHERE id = $1`, [id])).rows[0]
+  if (!cur) throw new Error("Pointeuse introuvable.")
+  const ip = patch.ip !== undefined ? String(patch.ip).trim() : cur.ip
+  if (!isIPv4(ip)) throw new Error("Adresse IP invalide.")
+  const port = patch.port !== undefined ? Math.round(Number(patch.port)) : cur.port
+  if (!(port >= 1 && port <= 65535)) throw new Error("Port invalide.")
+  const name = patch.name !== undefined ? (String(patch.name).trim().slice(0, 120) || cur.name) : cur.name
+  const enabled = patch.enabled !== undefined ? !!patch.enabled : cur.enabled
+  // « Réimporter » : la prochaine lecture reprend tout l'historique (historyDays), sans doublon.
+  const r = await pool.query(
+    `UPDATE public.pointeuses SET name = $2, ip = $3, port = $4, enabled = $5${patch.reimport ? ", last_punch_at = NULL" : ""} WHERE id = $1 RETURNING *`,
+    [id, name, ip, port, enabled])
+  if (patch.reimport || patch.enabled) schedule(1_000)
+  return r.rows[0]
+}
+export async function deletePointeuse(id: number) {
+  await ensurePointeuseTables()
+  await pool.query(`DELETE FROM public.pointeuses WHERE id = $1`, [id])
+}
+export async function testPointeuse(id: number) {
+  const d = (await pool.query(`SELECT * FROM public.pointeuses WHERE id = $1`, [id])).rows[0]
+  if (!d) throw new Error("Pointeuse introuvable.")
+  const info = await identify(d.ip, d.port)
+  await pool.query(`UPDATE public.pointeuses SET serial = COALESCE($2, serial), model = COALESCE($3, model), users_count = $4, logs_count = $5 WHERE id = $1`,
+    [id, info.serial, info.name, info.users, info.logs])
+  return info
+}
+
+// ------------------------------------------------------------ synchronisation
+const pad = (n: number) => String(n).padStart(2, "0")
+const localStamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+const dayTable = (stamp: string) => stamp.slice(0, 10).replace(/-/g, "_")
+
+function readRecord(r: any): { uid: number; at: Date } | null {
+  const rawId = r?.user_id ?? r?.userId ?? r?.deviceUserId ?? r?.uid
+  const uid = Number(String(rawId ?? "").replace(/\0/g, "").trim())
+  if (!Number.isInteger(uid) || uid <= 0) return null
+  const t = r?.record_time ?? r?.recordTime ?? r?.attTime
+  const at = t instanceof Date ? t : new Date(t)
+  return Number.isNaN(at.getTime()) ? null : { uid, at }
+}
+
+const ensuredDays = new Set<string>()
+async function ensureDayTable(t: string) {
+  if (ensuredDays.has(t)) return
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public."${t}" (
+      id          SERIAL PRIMARY KEY,
+      zktime_id   INTEGER NOT NULL,
+      username    VARCHAR(255) NOT NULL,
+      device_time TIMESTAMP NOT NULL,
+      user_id     INTEGER NOT NULL,
+      created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`)
+  await pool.query(`CREATE INDEX IF NOT EXISTS "idx_${t}_device_time" ON public."${t}" (device_time)`)
+  await pool.query(`CREATE INDEX IF NOT EXISTS "idx_${t}_user_id" ON public."${t}" (user_id, device_time)`)
+  ensuredDays.add(t)
+}
+
+async function syncDevice(d: any, cfg: PointeuseConfig, staff: Map<number, { id: number; username: string }>): Promise<SyncResult> {
+  const started = Date.now()
+  const base = { id: d.id, name: d.name, read: 0, added: 0, unknownIds: [] as number[], days: [] as string[] }
+  try {
+    const raw = await withDevice(d.ip, d.port, 15_000, async (zk) => {
+      const info = await zk.getInfo().catch(() => null)
+      const logs = await zk.getAttendances()
+      return { info, list: Array.isArray(logs) ? logs : Array.isArray(logs?.data) ? logs.data : [] }
+    })
+    // Seuls les pointages récents sont repris : depuis le dernier pointage connu (marge de 2 jours),
+    // ou les « historyDays » derniers jours à la première synchronisation.
+    const now = Date.now()
+    const floor = d.last_punch_at
+      ? new Date(d.last_punch_at).getTime() - 2 * 86_400_000
+      : now - cfg.historyDays * 86_400_000
+    const byDay = new Map<string, { z: number[]; n: string[]; t: string[]; u: number[] }>()
+    const unknown = new Set<number>()
+    const seen = new Set<string>()
+    let newest = d.last_punch_at ? new Date(d.last_punch_at).getTime() : 0
+    for (const r of raw.list) {
+      const rec = readRecord(r)
+      if (!rec) continue
+      const ms = rec.at.getTime()
+      if (ms < floor || ms > now + 86_400_000) continue // trop ancien, ou horloge de la pointeuse en avance
+      const who = staff.get(rec.uid)
+      if (!who) { unknown.add(rec.uid); continue }
+      const stamp = localStamp(rec.at)
+      const key = `${rec.uid}|${stamp}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const t = dayTable(stamp)
+      if (!byDay.has(t)) byDay.set(t, { z: [], n: [], t: [], u: [] })
+      const b = byDay.get(t)!
+      b.z.push(rec.uid); b.n.push(who.username); b.t.push(stamp); b.u.push(who.id)
+      if (ms > newest) newest = ms
+    }
+    let added = 0
+    const days: string[] = []
+    for (const [t, b] of byDay) {
+      await ensureDayTable(t)
+      const r = await pool.query(
+        `INSERT INTO public."${t}" (zktime_id, username, device_time, user_id)
+         SELECT v.z, v.n, v.t, v.u FROM unnest($1::int[], $2::text[], $3::timestamp[], $4::int[]) AS v(z, n, t, u)
+          WHERE NOT EXISTS (SELECT 1 FROM public."${t}" x WHERE x.zktime_id = v.z AND x.device_time = v.t)`,
+        [b.z, b.n, b.t, b.u])
+      if (r.rowCount) { added += r.rowCount; days.push(t.replace(/_/g, "-")) }
+    }
+    const unknownIds = [...unknown].sort((a, b) => a - b)
+    await pool.query(
+      `UPDATE public.pointeuses SET last_sync_at = NOW(), last_ok_at = NOW(), last_error = NULL, last_read = $2, last_added = $3,
+              last_punch_at = $4, unknown_ids = $5, users_count = COALESCE($6, users_count), logs_count = COALESCE($7, logs_count)
+        WHERE id = $1`,
+      [d.id, raw.list.length, added, newest ? localStamp(new Date(newest)) : null, unknownIds.length ? unknownIds.slice(0, 50).join(",") : null,
+        raw.info?.userCounts ?? null, raw.info?.logCounts ?? null])
+    return { ...base, ok: true, read: raw.list.length, added, unknownIds, days, ms: Date.now() - started }
+  } catch (e) {
+    const error = errText(e)
+    await pool.query(`UPDATE public.pointeuses SET last_sync_at = NOW(), last_error = $2 WHERE id = $1`, [d.id, error]).catch(() => { })
+    return { ...base, ok: false, error, ms: Date.now() - started }
+  }
+}
+
+/** Recalcule présences / retards / absences / paie des jours qui ont reçu de nouveaux pointages. */
+async function recompute(days: string[]) {
+  if (!days.length) return
+  if (!process.env.MACHINE_API_KEY) process.env.MACHINE_API_KEY = randomBytes(32).toString("hex")
+  const url = `http://127.0.0.1:${process.env.PORT || 3000}/api/graphql`
+  const call = async (query: string, variables: Record<string, string>) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-machine-key": process.env.MACHINE_API_KEY! },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(120_000),
+    })
+    const body: any = await res.json().catch(() => ({}))
+    if (!res.ok || body.errors?.length) throw new Error(body.errors?.[0]?.message || `HTTP ${res.status}`)
+  }
+  const sorted = [...new Set(days)].sort()
+  for (const month of [...new Set(sorted.map((d) => d.slice(0, 7).replace("-", "_")))]) {
+    await call(`mutation($m: String!) { initPayrollMonth(month: $m) }`, { m: month }).catch(() => { })
+  }
+  for (const day of sorted) await call(`mutation($d: String) { syncAttendance(date: $d) }`, { d: day })
+  state.lastRecompute = new Date().toISOString()
+}
+
+/** Toutes les pointeuses actives (ou une seule), puis le recalcul des jours touchés. */
+export async function syncAll(onlyId?: number): Promise<{ results: SyncResult[]; skipped?: string }> {
+  await ensurePointeuseTables()
+  const client = await pool.connect()
+  let locked = false
+  try {
+    locked = (await client.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK_KEY])).rows[0].ok
+    if (!locked) return { results: [], skipped: "Une synchronisation est déjà en cours." }
+    state.running = true
+    const cfg = await getConfig()
+    const devices = (await pool.query(
+      `SELECT * FROM public.pointeuses WHERE ${onlyId ? "id = $1" : "enabled = TRUE"} ORDER BY id`, onlyId ? [onlyId] : [])).rows
+    const staff = new Map<number, { id: number; username: string }>()
+    for (const u of (await pool.query(`SELECT id, username, zktime_id FROM public.users WHERE zktime_id IS NOT NULL`)).rows) {
+      staff.set(Number(u.zktime_id), { id: u.id, username: u.username || "" })
+    }
+    const results: SyncResult[] = []
+    for (const d of devices) results.push(await syncDevice(d, cfg, staff)) // l'une après l'autre
+    // Les jours à recalculer restent en attente tant que le recalcul n'a pas réussi.
+    for (const d of results.flatMap((r) => r.days)) state.pendingDays.add(d)
+    if (state.pendingDays.size) {
+      const days = [...state.pendingDays]
+      try {
+        await recompute(days)
+        for (const d of days) state.pendingDays.delete(d)
+        state.recomputeError = null
+      } catch (e) {
+        state.recomputeError = errText(e)
+        console.error("[pointeuses] recalcul des présences :", state.recomputeError)
+      }
+    }
+    state.lastRunAt = new Date().toISOString()
+    if (!onlyId) state.lastResults = results
+    return { results }
+  } finally {
+    state.running = false
+    if (locked) await client.query(`SELECT pg_advisory_unlock($1)`, [LOCK_KEY]).catch(() => { })
+    client.release()
+  }
+}
+
+// ---------------------------------------------------------- boucle automatique
+function schedule(delayMs: number) {
+  if (!state.started) return
+  if (state.timer) clearTimeout(state.timer)
+  state.timer = setTimeout(tick, delayMs)
+  state.timer.unref?.()
+}
+async function tick() {
+  let next = DEFAULT_CONFIG.intervalSeconds
+  try {
+    const cfg = await getConfig()
+    next = cfg.intervalSeconds
+    if (cfg.auto) {
+      const { results } = await syncAll()
+      const added = results.reduce((s, r) => s + r.added, 0)
+      if (added) console.log(`[pointeuses] ${added} nouveau(x) pointage(s) enregistré(s)`)
+    }
+  } catch (e) {
+    console.error("[pointeuses] synchronisation :", errText(e))
+  }
+  schedule(next * 1000)
+}
+
+/** Lancée une fois au démarrage du serveur (instrumentation.ts). */
+export function startPointeuseSync() {
+  if (state.started || process.env.POINTEUSES_SYNC === "0") return
+  state.started = true
+  schedule(20_000) // laisse le serveur démarrer avant la première lecture
+}
+
+export function syncStatus() {
+  return {
+    started: state.started, running: state.running, lastRunAt: state.lastRunAt, lastRecompute: state.lastRecompute,
+    recomputeError: state.recomputeError, pendingDays: [...state.pendingDays].sort(), lastResults: state.lastResults,
+  }
+}

@@ -12,6 +12,8 @@ const nextConfig = {
     images: {
         unoptimized: true,
     },
+    // Bibliothèque des pointeuses ZKTeco (sockets TCP/UDP) : chargée telle quelle par Node, pas empaquetée.
+    serverExternalPackages: ["zkteco-js"],
     async headers() {
         return [{
             source: "/:path*",
