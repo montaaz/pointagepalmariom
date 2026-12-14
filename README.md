@@ -4,29 +4,28 @@ Plateforme RH (pointage, planning, paie, avances) pour Palmariom Holding.
 
 ## Installation sur un serveur (production)
 
-Serveur **Ubuntu 22.04 / 24.04 ou Debian 12** neuf, accès root. Un seul script installe tout : PostgreSQL 18,
-Node.js 22, l'application, le service Face ID, Caddy (HTTPS automatique), les services systemd et une sauvegarde
-quotidienne de la base.
+Serveur **Ubuntu 22.04 / 24.04 ou Debian 12** neuf, en **root**. Un seul script installe tout : PostgreSQL 18,
+Node.js 22, PM2, l'application, le service Face ID, Caddy (serveur web), et une sauvegarde quotidienne de la base.
 
 ```bash
+apt-get update && apt-get install -y git
 git clone https://github.com/montaaz/pointagepalmariom.git /opt/pointagepalmariom
 cd /opt/pointagepalmariom
-sudo ./install.sh --domain pointage.exemple.com --email vous@exemple.com
+./install.sh
 ```
 
-- **Avec une sauvegarde de la base** : copiez-la sur le serveur (`scp palmariom.dump root@serveur:/root/`) puis
-  ajoutez `--db-backup /root/palmariom.dump` (formats `.dump`, `.sql`, `.sql.gz`).
-- **Sans sauvegarde** : une base neuve est créée et le script affiche le mot de passe `admin` (une seule fois).
-- **Sans domaine** : omettez `--domain`, l'application répond sur `http://IP-du-serveur` (Face ID et la caméra
-  exigent https : ajoutez le domaine plus tard en relançant le script).
-- **Mise à jour** : `cd /opt/pointagepalmariom && git pull && sudo ./install.sh --domain pointage.exemple.com`
-  (les données, les mots de passe et le `.env` sont conservés).
-- Remplacer une base qui contient déjà des données : ajoutez `--force-restore` (la base actuelle est d'abord
-  sauvegardée dans `/var/backups/pointage`).
+- Le script demande **la clé de la sauvegarde** (une seule fois) : la base fournie dans `db/backup/` est chiffrée
+  et restaurée avec toutes les données. Entrée vide (ou `./install.sh --fresh`) = base vide, et le mot de passe
+  `admin` s'affiche à la fin.
+- L'application répond ensuite sur **`http://IP-du-serveur`**.
+- **Plus tard, avec un domaine** : `./install.sh --domain pointage.exemple.com` (HTTPS automatique ; le DNS doit
+  pointer vers le serveur). Face ID et la caméra du téléphone exigent https.
+- **Mise à jour** : `cd /opt/pointagepalmariom && git pull && ./install.sh` (données, mots de passe et `.env`
+  conservés).
 
-Services : `pointage-web` (port 3000, local), `pointage-face` (port 8090, local), `caddy` (80/443).
-Journaux : `journalctl -u pointage-web -f`. Sauvegardes : `/var/backups/pointage` (14 jours).
-Le DNS du domaine doit pointer vers le serveur **avant** l'installation pour que le certificat HTTPS soit émis.
+Gestion (PM2) : `pointage ls`, `pointage logs`, `pointage restart all`. Applications PM2 : `pointage-web`
+(port 3000, local) et `pointage-face` (port 8090, local), relancées automatiquement au démarrage du serveur.
+Sauvegardes quotidiennes : `/var/backups/pointage` (14 jours).
 
 ## Démarrage (développement)
 

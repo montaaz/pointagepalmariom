@@ -3,25 +3,30 @@
 #  Palmariom Holding — Pointage & RH : installateur complet
 #  Pour un serveur Ubuntu 22.04 / 24.04 ou Debian 12 neuf.
 #
-#  Installe : PostgreSQL 18, Node.js 22, l'application (Next.js), le service
-#  Face ID (Python), Caddy (HTTPS automatique), les services systemd et une
-#  sauvegarde quotidienne de la base.
+#  Installe : PostgreSQL 18, Node.js 22, PM2, l'application (Next.js), le
+#  service Face ID (Python), Caddy (serveur web) et une sauvegarde quotidienne
+#  de la base. La sauvegarde chiffrée du dépôt (db/backup) est restaurée : le
+#  script demande sa clé une seule fois.
 #
-#  Utilisation (en root) :
+#  Utilisation (en root, sans autre option) :
+#    apt-get update && apt-get install -y git
 #    git clone https://github.com/montaaz/pointagepalmariom.git /opt/pointagepalmariom
 #    cd /opt/pointagepalmariom
-#    sudo ./install.sh --domain pointage.exemple.com --email vous@exemple.com \
-#                      --db-backup /root/palmariom.dump
+#    ./install.sh
 #
-#  Options :
+#  Options (toutes facultatives) :
 #    --domain NOM        Nom de domaine (HTTPS automatique). Sans domaine : http://IP
-#    --email ADRESSE     Adresse pour le certificat HTTPS (facultatif)
-#    --db-backup FICHIER Sauvegarde à restaurer (.dump, .sql ou .sql.gz)
+#    --email ADRESSE     Adresse pour le certificat HTTPS
+#    --fresh             Base vide (n'utilise pas la sauvegarde du dépôt)
+#    --db-backup FICHIER Autre sauvegarde à restaurer (.dump, .dump.enc, .sql, .sql.gz)
 #    --force-restore     Remplace une base qui contient déjà des données
 #    --no-face           N'installe pas le service Face ID
+#  La clé de la sauvegarde peut aussi être donnée ainsi : BACKUP_KEY=... ./install.sh
 #
 #  Relancer le script met à jour l'application (après un « git pull ») sans
 #  toucher aux données ni aux mots de passe déjà créés.
+#
+#  Gérer l'application ensuite : pointage ls | pointage logs | pointage restart all
 # =============================================================================
 set -Eeuo pipefail
 
@@ -42,6 +47,10 @@ EMAIL="${EMAIL:-}"
 DB_BACKUP="${DB_BACKUP:-}"
 FORCE_RESTORE=0
 WITH_FACE=1
+FRESH=0
+BACKUP_KEY="${BACKUP_KEY:-}"
+BUNDLED_BACKUP="db/backup/palmariom.dump.enc"
+ENC_OPTS=(-aes-256-cbc -pbkdf2 -iter 200000 -md sha256)
 
 # ---------------------------------------------------------------- affichage ---
 c_ok=$'\e[32m'; c_warn=$'\e[33m'; c_err=$'\e[31m'; c_b=$'\e[1m'; c_0=$'\e[0m'
@@ -59,7 +68,8 @@ while [ $# -gt 0 ]; do
     --db-backup)     DB_BACKUP="${2:?--db-backup demande un fichier}"; shift 2 ;;
     --force-restore) FORCE_RESTORE=1; shift ;;
     --no-face)       WITH_FACE=0; shift ;;
-    -h|--help)       sed -n '2,27p' "$0"; exit 0 ;;
+    --fresh)         FRESH=1; shift ;;
+    -h|--help)       sed -n '2,32p' "$0"; exit 0 ;;
     *)               die "Option inconnue : $1 (voir --help)" ;;
   esac
 done
@@ -72,11 +82,44 @@ if [ -n "$DB_BACKUP" ]; then
   [ -r "$DB_BACKUP" ] || die "Sauvegarde introuvable : $DB_BACKUP"
 fi
 export DEBIAN_FRONTEND=noninteractive
+export BACKUP_KEY
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -f "$SRC_DIR/package.json" ] && [ -f "$SRC_DIR/db/schema.sql" ] || die "Lancez le script depuis le dossier du projet."
 
+# Sauvegarde fournie avec le dépôt, sauf --fresh ou --db-backup.
+if [ -z "$DB_BACKUP" ] && [ "$FRESH" -eq 0 ] && [ -f "$SRC_DIR/$BUNDLED_BACKUP" ]; then
+  DB_BACKUP="$SRC_DIR/$BUNDLED_BACKUP"
+fi
+[ "$FRESH" -eq 1 ] && DB_BACKUP=""
+
+# Base déjà remplie (nouvelle exécution) : rien à restaurer, la clé n'est pas demandée.
+if [ -n "$DB_BACKUP" ] && [ "$FORCE_RESTORE" -eq 0 ] && command -v psql >/dev/null \
+   && [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" 2>/dev/null)" = "1" ] \
+   && [ "$(sudo -u postgres psql -d "$DB_NAME" -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'" 2>/dev/null)" -gt 0 ]; then
+  DB_BACKUP=""
+fi
+
+# Bonne clé = le début déchiffré est l'en-tête d'une sauvegarde PostgreSQL (« PGDMP »).
+key_ok() { local head; head="$(BACKUP_KEY="$1" openssl enc -d "${ENC_OPTS[@]}" -pass env:BACKUP_KEY -in "$DB_BACKUP" 2>/dev/null | head -c 5 || true)"; [ "$head" = "PGDMP" ]; }
+case "$DB_BACKUP" in *.enc)
+  command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq openssl >/dev/null; }
+  if [ -n "$BACKUP_KEY" ]; then
+    key_ok "$BACKUP_KEY" || die "BACKUP_KEY ne correspond pas à la sauvegarde."
+  elif [ -t 0 ]; then
+    for try in 1 2 3; do
+      read -r -s -p "Clé de la sauvegarde de la base (Entrée vide = base vide) : " BACKUP_KEY; echo
+      if [ -z "$BACKUP_KEY" ]; then DB_BACKUP=""; warn "pas de clé : une base vide sera créée"; break; fi
+      key_ok "$BACKUP_KEY" && { ok "clé correcte"; break; }
+      warn "clé incorrecte ($try/3)"; BACKUP_KEY=""
+      [ "$try" -eq 3 ] && die "Clé incorrecte. Relancez ./install.sh, ou ./install.sh --fresh pour une base vide."
+    done
+  else
+    die "La sauvegarde est chiffrée : lancez BACKUP_KEY=... ./install.sh (ou --fresh pour une base vide)."
+  fi
+esac
+
 echo "${c_b}Installation de Pointage Palmariom sur ${PRETTY_NAME}${c_0}"
-echo "  Dossier : $INSTALL_DIR   Domaine : ${DOMAIN:-aucun (http://IP)}   Sauvegarde : ${DB_BACKUP:-aucune}"
+echo "  Dossier : $INSTALL_DIR   Domaine : ${DOMAIN:-aucun (http://IP)}   Sauvegarde : ${DB_BACKUP:+${DB_BACKUP##*/}}${DB_BACKUP:-aucune}"
 
 # ------------------------------------------------------------ 1. paquets ---
 step "1/10 Paquets système"
@@ -108,7 +151,8 @@ if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split("."
   curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
 fi
-ok "node $(node -v), npm $(npm -v)"
+command -v pm2 >/dev/null || npm install -g pm2@latest --no-audit --no-fund --loglevel=error >/dev/null
+ok "node $(node -v), npm $(npm -v), pm2 $(pm2 -v 2>/dev/null | tail -1)"
 
 # --------------------------------------------------------------- 4. Caddy ---
 step "4/10 Caddy (serveur web, HTTPS)"
@@ -177,6 +221,9 @@ db_exists || create_db
 as_app_db() { PGPASSWORD="$DB_PASS" "$@" -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME"; }
 restore_backup() {
   case "$DB_BACKUP" in
+    *.enc)
+      openssl enc -d "${ENC_OPTS[@]}" -pass env:BACKUP_KEY -in "$DB_BACKUP" \
+        | as_app_db pg_restore --no-owner --no-privileges --exit-on-error ;;
     *.dump|*.backup)
       as_app_db pg_restore --no-owner --no-privileges --exit-on-error < "$DB_BACKUP" ;;
     *.sql.gz|*.sql)
@@ -199,7 +246,7 @@ if [ -n "$DB_BACKUP" ]; then
       mkdir -p "$BACKUP_DIR" && chown postgres:postgres "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
       sudo -u postgres pg_dump -Fc "$DB_NAME" > "$SAFETY"
       ok "base actuelle sauvegardée : $SAFETY"
-      systemctl stop "$APP_NAME-web" 2>/dev/null || true
+      sudo -u "$APP_USER" -H pm2 stop pointage-web >/dev/null 2>&1 || true
       psql_su -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$DB_NAME' AND pid <> pg_backend_pid();" >/dev/null
       psql_su -c "DROP DATABASE $DB_NAME;"
       create_db
@@ -231,55 +278,26 @@ if [ "$WITH_FACE" -eq 1 ]; then
 fi
 
 # ----------------------------------------------------- 9. services systemd ---
-step "9/10 Services (démarrage automatique)"
-cat > "/etc/systemd/system/$APP_NAME-web.service" <<EOF
-[Unit]
-Description=Pointage Palmariom — application web
-After=network-online.target postgresql.service
-Wants=network-online.target postgresql.service
-
-[Service]
-Type=simple
-User=$APP_USER
-Group=$APP_USER
-WorkingDirectory=$INSTALL_DIR
-EnvironmentFile=$INSTALL_DIR/.env
-ExecStart=$INSTALL_DIR/node_modules/.bin/next start -H 127.0.0.1 -p $APP_PORT
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-
-[Install]
-WantedBy=multi-user.target
-EOF
-if [ "$WITH_FACE" -eq 1 ]; then
-cat > "/etc/systemd/system/$APP_NAME-face.service" <<EOF
-[Unit]
-Description=Pointage Palmariom — service Face ID
-After=network-online.target
-
-[Service]
-Type=simple
-User=$APP_USER
-Group=$APP_USER
-WorkingDirectory=$INSTALL_DIR/face-service
-EnvironmentFile=$INSTALL_DIR/.env
-ExecStart=$INSTALL_DIR/face-service/venv/bin/uvicorn main:app --host 127.0.0.1 --port $FACE_PORT
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-
-[Install]
-WantedBy=multi-user.target
-EOF
-fi
+step "9/10 PM2 (démarrage automatique)"
+# Anciennes versions de ce script : services systemd remplacés par PM2.
+for u in "$APP_NAME-web" "$APP_NAME-face"; do
+  if [ -f "/etc/systemd/system/$u.service" ]; then
+    systemctl disable --now "$u" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.service"
+  fi
+done
 systemctl daemon-reload
-systemctl enable "$APP_NAME-web" >/dev/null 2>&1 && systemctl restart "$APP_NAME-web"
-if [ "$WITH_FACE" -eq 1 ]; then systemctl enable "$APP_NAME-face" >/dev/null 2>&1 && systemctl restart "$APP_NAME-face"; fi
+as_app "pm2 delete pointage-web pointage-face >/dev/null 2>&1 || true; pm2 start ecosystem.config.cjs >/dev/null && pm2 save >/dev/null"
+# PM2 redémarre tout seul au démarrage du serveur.
+pm2 startup systemd -u "$APP_USER" --hp "$APP_HOME" >/dev/null
+systemctl enable "pm2-$APP_USER" >/dev/null 2>&1 || true
+# Raccourci pour root : « pointage ls », « pointage logs », « pointage restart all »…
+cat > /usr/local/bin/pointage <<EOF
+#!/bin/sh
+# Gestion de l'application (PM2 de l'utilisateur $APP_USER). Sans argument : liste.
+cd "$INSTALL_DIR" && exec sudo -u "$APP_USER" -H pm2 "\${@:-ls}"
+EOF
+chmod 755 /usr/local/bin/pointage
+ok "application et Face ID lancés par PM2 (commande : pointage ls)"
 
 # Serveur web : HTTPS automatique avec un domaine, sinon http sur le port 80.
 [ -f /etc/caddy/Caddyfile ] && ! grep -q 'pointage-palmariom' /etc/caddy/Caddyfile \
@@ -315,10 +333,11 @@ for _ in $(seq 1 60); do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$APP_PORT/login" || true)"
   [ "$code" = "200" ] && break; sleep 2
 done
-[ "${code:-}" = "200" ] || { journalctl -u "$APP_NAME-web" -n 30 --no-pager; die "L'application ne répond pas (journalctl -u $APP_NAME-web)"; }
+[ "${code:-}" = "200" ] || { as_app "pm2 logs pointage-web --lines 30 --nostream" || true; die "L'application ne répond pas (pointage logs pointage-web)"; }
 ok "application en ligne"
 if [ "$WITH_FACE" -eq 1 ]; then
-  systemctl is-active --quiet "$APP_NAME-face" && ok "service Face ID actif" || warn "service Face ID arrêté : journalctl -u $APP_NAME-face"
+  for _ in $(seq 1 15); do curl -fs "http://127.0.0.1:$FACE_PORT/health" >/dev/null && break; sleep 2; done
+  curl -fs "http://127.0.0.1:$FACE_PORT/health" >/dev/null && ok "service Face ID actif" || warn "service Face ID arrêté : pointage logs pointage-face"
 fi
 
 IP="$(curl -4fs --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')"
@@ -330,8 +349,8 @@ if [ -n "$FIRST_ADMIN_PASS" ]; then
   echo "  Connexion      : admin / $FIRST_ADMIN_PASS   ${c_warn}(notez-le, il ne sera plus affiché ; changez-le après la 1re connexion)${c_0}"
 fi
 echo "  Réglages       : $ENV_FILE"
-echo "  Journaux       : journalctl -u $APP_NAME-web -f"
+echo "  Gestion        : pointage ls   |   pointage logs   |   pointage restart all"
 echo "  Sauvegardes    : $BACKUP_DIR"
-echo "  Mise à jour    : cd $INSTALL_DIR && git pull && sudo ./install.sh${DOMAIN:+ --domain $DOMAIN}"
+echo "  Mise à jour    : cd $INSTALL_DIR && git pull && ./install.sh${DOMAIN:+ --domain $DOMAIN}"
 [ -z "$DOMAIN" ] && warn "Sans domaine (https), Face ID et la caméra du téléphone ne fonctionnent pas. Relancez avec --domain quand le DNS pointe vers $IP."
 exit 0
