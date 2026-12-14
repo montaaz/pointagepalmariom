@@ -23,6 +23,10 @@ cd /opt/pointagepalmariom
 - **Mise à jour** : `cd /opt/pointagepalmariom && git pull && ./install.sh` (données, mots de passe et `.env`
   conservés).
 
+**Mot de passe oublié** (compte de l'application) : `./reset-password.sh` (compte `admin`),
+`./reset-password.sh manager`, ou `./reset-password.sh --list` pour voir les comptes. Le nouveau mot de passe
+s'affiche une fois. Les accès des employés se réinitialisent ensuite depuis la page **Congés & Accès**.
+
 Gestion (PM2) : `pointage ls`, `pointage logs`, `pointage restart all`. Applications PM2 : `pointage-web`
 (port 3000, local) et `pointage-face` (port 8090, local), relancées automatiquement au démarrage du serveur.
 Sauvegardes quotidiennes : `/var/backups/pointage` (14 jours).
