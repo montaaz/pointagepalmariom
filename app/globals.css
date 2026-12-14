@@ -1,0 +1,469 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Light cream background with palm-green/gold accents — Palmariom Holding palette (palm green + gold) */
+  --background: #f4f8f5;
+  --foreground: #12332a;
+  --card: #ffffff;
+  --card-foreground: #12332a;
+  --popover: #ffffff;
+  --popover-foreground: #12332a;
+  --primary: #1f6f54;
+  --primary-foreground: #ffffff;
+  --secondary: #c3d6cc;
+  --secondary-foreground: #12332a;
+  --muted: #e9f1ec;
+  --muted-foreground: #4d665d;
+  --accent: #a67c2e;
+  --accent-foreground: #ffffff;
+  --destructive: #c75050;
+  --destructive-foreground: #ffffff;
+  --border: #b9cfc4;
+  --input: #f4f8f5;
+  --ring: #1f6f54;
+  --chart-1: #1f6f54;
+  --chart-2: #a67c2e;
+  --chart-3: #175542;
+  --chart-4: #c9a227;
+  --chart-5: #2f4f44;
+  --radius: 0.875rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #12332a;
+  --sidebar-primary: #1f6f54;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f8f5;
+  --sidebar-accent-foreground: #12332a;
+  --sidebar-border: #b9cfc4;
+  --sidebar-ring: #1f6f54;
+  /* Palm-green neon colors for accents */
+  --neon-bronze: #1f6f54;
+  --neon-copper: #a67c2e;
+  --neon-gold: #c9a227;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-heading: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 2rem;
+  --shadow-xs: 0 1px 2px rgba(18, 51, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(18, 51, 42, 0.05), 0 4px 14px rgba(18, 51, 42, 0.04);
+  --shadow-md: 0 2px 6px rgba(18, 51, 42, 0.05), 0 10px 24px rgba(18, 51, 42, 0.06);
+  --shadow-lg: 0 4px 10px rgba(18, 51, 42, 0.05), 0 16px 36px rgba(18, 51, 42, 0.08);
+  --shadow-xl: 0 8px 16px rgba(18, 51, 42, 0.06), 0 24px 48px rgba(18, 51, 42, 0.10);
+  --shadow-2xl: 0 12px 24px rgba(18, 51, 42, 0.08), 0 32px 64px rgba(18, 51, 42, 0.14);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-neon-bronze: var(--neon-bronze);
+  --color-neon-copper: var(--neon-copper);
+  --color-neon-gold: var(--neon-gold);
+  --color-cream: #f4f8f5;
+  --color-cream-light: #fafcfb;
+  --color-cream-dark: #e9f1ec;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Palm-green neon glow effects */
+@layer utilities {
+  .neon-glow {
+    box-shadow: 0 0 15px #1f6f54, 0 0 30px rgba(31,111,84, 0.5);
+  }
+  .neon-glow-copper {
+    box-shadow: 0 0 15px #a67c2e, 0 0 30px rgba(166,124,46, 0.5);
+  }
+  .neon-glow-gold {
+    box-shadow: 0 0 15px #c9a227, 0 0 30px rgba(201, 162, 39, 0.5);
+  }
+  .neon-text {
+    text-shadow: 0 0 10px currentColor, 0 0 20px currentColor;
+  }
+  .glass-effect {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 24px rgba(31,111,84, 0.08);
+  }
+  .neon-border {
+    border: 2px solid #1f6f54;
+    box-shadow: 0 0 10px rgba(31,111,84, 0.4);
+  }
+  .neon-border-copper {
+    border: 2px solid #a67c2e;
+    box-shadow: 0 0 10px rgba(166,124,46, 0.4);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@theme {
+  --breakpoint-xs: 480px;
+}
+
+/* ------------------------------------------------------------------
+   Scrollbars: no visible vertical scrollbar anywhere (page, sidebar,
+   modals, lists) — scrolling by wheel / touch / keyboard still works.
+   Wide tables keep a slim horizontal bar so mouse users can still
+   reach the hidden columns.
+   ------------------------------------------------------------------ */
+*::-webkit-scrollbar {
+  width: 0;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(31, 111, 84, 0.25);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(31, 111, 84, 0.45);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Firefox has no per-axis control: hide everything except wide tables. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: none;
+  }
+  .overflow-x-auto,
+  .overflow-auto {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(31, 111, 84, 0.3) transparent;
+  }
+}
+
+/* ==================================================================
+   Glass theme
+   Soft blurred backdrop, translucent rounded panels, pill controls.
+   Everything is scoped to `screen` so printed pay slips stay plain.
+   Cards are translucent WITHOUT backdrop-filter on purpose: the
+   backdrop is already a smooth gradient (blurring it changes nothing),
+   it keeps phones fast, and it avoids turning cards into containing
+   blocks for the fixed modals rendered inside them.
+   ================================================================== */
+h1, h2, h3 {
+  letter-spacing: -0.02em;
+}
+.font-black {
+  font-weight: 700;
+}
+
+@media screen {
+  html {
+    background: #eef4ef;
+  }
+  body {
+    background: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(60% 50% at 8% 0%, rgba(31, 111, 84, 0.26), transparent 70%),
+      radial-gradient(50% 45% at 95% 8%, rgba(201, 162, 39, 0.22), transparent 70%),
+      radial-gradient(55% 50% at 85% 100%, rgba(31, 111, 84, 0.20), transparent 70%),
+      radial-gradient(45% 45% at 0% 100%, rgba(166, 124, 46, 0.16), transparent 70%),
+      linear-gradient(180deg, #f3f7f3, #e9f1ec);
+  }
+
+  /* Full-page wrappers let the backdrop through */
+  .h-screen[class*="bg-[#f"],
+  .min-h-screen[class*="bg-[#f"] {
+    background-color: transparent;
+  }
+
+  /* Page title strip: floats on the backdrop instead of a white bar */
+  main > .bg-white.border-b:first-child,
+  main > div > .bg-white.border-b:first-child {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  /* Panels */
+  [data-slot="card"],
+  .bg-white:where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl):not(.absolute, .fixed, .sticky, button, a, input, select, textarea, label, span, td, th) {
+    background-color: rgba(255, 255, 255, 0.68);
+    border-color: rgba(255, 255, 255, 0.9);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.8),
+      0 1px 2px rgba(18, 51, 42, 0.04),
+      0 12px 32px rgba(18, 51, 42, 0.07);
+  }
+  [data-slot="card"] {
+    border-radius: 1.5rem;
+  }
+  /* Panels nested in panels or in dialogs: no stacked haze */
+  [data-slot="dialog-content"] .bg-white,
+  [data-slot="card"] [data-slot="card"] {
+    box-shadow: none;
+  }
+
+  /* Floating layers stay readable: near-opaque + blur */
+  [data-slot="dialog-content"],
+  [data-slot="popover-content"],
+  [data-slot="select-content"],
+  [data-slot="dropdown-menu-content"] {
+    background-color: rgba(255, 255, 255, 0.94);
+    border-color: rgba(255, 255, 255, 0.9);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    backdrop-filter: blur(20px) saturate(1.3);
+    box-shadow: 0 24px 64px rgba(18, 51, 42, 0.22);
+  }
+  [data-slot="dialog-content"] {
+    border-radius: 1.5rem;
+  }
+  [data-slot="popover-content"],
+  [data-slot="select-content"],
+  [data-slot="dropdown-menu-content"] {
+    border-radius: 1rem;
+  }
+  [data-slot="dialog-overlay"] {
+    background-color: rgba(12, 36, 29, 0.38);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  /* Controls */
+  [data-slot="button"] {
+    border-radius: 9999px;
+  }
+  [data-slot="input"],
+  [data-slot="select-trigger"],
+  [data-slot="textarea"] {
+    border-radius: 0.875rem;
+    background-color: rgba(255, 255, 255, 0.72);
+  }
+
+  /* Brand gradient: green → deep green (replaces the green → gold fade) */
+  .to-\[\#a67c2e\] {
+    --tw-gradient-to: #0d3b2e;
+  }
+
+  /* Sidebar + mobile bar */
+  .glass-sidebar {
+    background-color: rgba(255, 255, 255, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 16px 40px rgba(18, 51, 42, 0.10);
+  }
+  .glass-bar {
+    background-color: rgba(244, 248, 245, 0.78);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: 0 6px 20px rgba(18, 51, 42, 0.06);
+  }
+  @media (max-width: 1023px) {
+    /* The drawer slides over page content: keep it solid enough to read */
+    .glass-sidebar {
+      background-color: rgba(246, 250, 247, 0.96);
+      border-width: 0 1px 0 0;
+      box-shadow: 0 0 60px rgba(12, 36, 29, 0.25);
+    }
+  }
+}
+
+/* Phones: honour the notch / home bar, no accidental sideways scroll,
+   16px form text so iOS does not zoom the page on focus. */
+html, body {
+  overflow-x: clip;
+}
+@media (max-width: 1023px) {
+  .glass-bar {
+    padding-top: env(safe-area-inset-top);
+    height: calc(5rem + env(safe-area-inset-top));
+  }
+  .glass-sidebar {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  input, select, textarea {
+    font-size: 16px;
+  }
+}
+
+
+/* Dashboard hero */
+.hero-card {
+  background:
+    radial-gradient(60% 90% at 100% 0%, rgba(201, 162, 39, 0.38), transparent 60%),
+    radial-gradient(50% 80% at 0% 100%, rgba(47, 143, 109, 0.55), transparent 65%),
+    linear-gradient(135deg, #0b3327 0%, #175542 55%, #1f6f54 100%);
+  box-shadow: 0 20px 44px rgba(13, 59, 46, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@media screen {
+  /* Sticky page headers: frosted on desktop */
+  main > .sticky.top-0.border-b {
+    background-color: rgba(244, 248, 245, 0.72);
+    border-color: rgba(255, 255, 255, 0.8);
+    box-shadow: none;
+  }
+}
+@media screen and (max-width: 1023px) {
+  /* Content starts below the 5rem fixed bar (pages were written for 4rem) */
+  main.pt-16 {
+    padding-top: calc(5rem + env(safe-area-inset-top));
+  }
+  /* A second sticky strip under the fixed bar wastes a phone screen */
+  main > .sticky.top-0.border-b {
+    position: static;
+    background-color: transparent;
+    border-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+
+
+/* ───────── Palmariom admin: one look for every page (same as the planning page) ─────────
+   Plain CSS outside the Tailwind layers, so it wins over the utility classes of each page.
+   Scope: the pages that have the side menu. The employee space and the sign-in page are not touched. */
+@media screen {
+  :is(.glass-sidebar, .glass-bar) ~ main .pa-eyebrow { margin: 0 0 2px; font-size: 11px; font-weight: 900; letter-spacing: .25em; text-transform: uppercase; color: #a67c2e; line-height: 1.4; }
+  :is(.glass-sidebar, .glass-bar) ~ main h1 { font-family: inherit; font-size: clamp(24px, 2.3vw, 30px); line-height: 1.15; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: #12332a; }
+  :is(.glass-sidebar, .glass-bar) ~ main h1 span:not([class*="rounded"]) { color: inherit; }
+  :is(.glass-sidebar, .glass-bar) ~ main h1 > svg { width: 26px; height: 26px; }
+  :is(.glass-sidebar, .glass-bar) ~ main h1 + p,
+  :is(.glass-sidebar, .glass-bar) ~ main h1 + div > p { margin-top: 4px; font-size: 14px; line-height: 1.45; font-weight: 400; letter-spacing: 0; text-transform: none; opacity: 1; color: #4d665d; }
+  /* The white title bars some pages had: the title now sits on the page, as on the planning page. */
+  :is(.glass-sidebar, .glass-bar) ~ main div.border-b:has(h1) { position: static !important; background: transparent !important; border-bottom: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :is(.glass-sidebar, .glass-bar) ~ main div.border-b:has(h1) > div { padding-bottom: 12px; }
+  :is(.glass-sidebar, .glass-bar) ~ main div.border-b.p-6:has(h1), :is(.glass-sidebar, .glass-bar) ~ main div.border-b.p-4:has(h1) { padding-bottom: 8px; }
+
+  /* Cards */
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="card"] { border: 1px solid #c9dad1; border-radius: 22px; box-shadow: 0 1px 2px rgba(16,48,42,.05), 0 20px 48px -38px rgba(16,48,42,.45); }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="card"]:hover { box-shadow: 0 1px 2px rgba(16,48,42,.06), 0 22px 48px -32px rgba(16,48,42,.5); }
+
+  /* Tables: small-caps header on a pale band, thin lines */
+  :is(.glass-sidebar, .glass-bar) ~ main table:not(.pg-table, .pl-diff, .pl-model) thead th:not([class*="border-["]) { background: #f6faf8; color: #52695f; font-size: 11px; line-height: 1.3; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; padding-top: 12px; padding-bottom: 12px; border-bottom: 1px solid #c9dad1; }
+  :is(.glass-sidebar, .glass-bar) ~ main table:not(.pg-table, .pl-diff, .pl-model) tbody tr:not([class*="bg-["]):hover > td:not([class*="bg-"]) { background: #f6faf8; }
+  :is(.glass-sidebar, .glass-bar) ~ main table:not(.pg-table, .pl-diff, .pl-model) tbody td:not([class*="border-["]) { border-bottom: 1px solid #e3ece7; }
+
+  /* Buttons and fields */
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="button"] { border-radius: 12px; font-weight: 800; letter-spacing: 0; text-transform: none; }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="button"]:not([class*="size-"], [class*="h-"]) { min-height: 38px; }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="button"]:active { transform: scale(.97); }
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="input"], [data-slot="select-trigger"]) { border: 1px solid #c9dad1; border-radius: 12px; background: #fff; box-shadow: none; }
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="input"], [data-slot="select-trigger"]):focus-visible { border-color: #1f6f54; box-shadow: 0 0 0 3px rgba(31,111,84,.15); outline: none; }
+  :is(.glass-sidebar, .glass-bar) ~ main select:not(.pg-sel) { border-radius: 12px; border-color: #c9dad1; }
+}
+
+/* ───────── Palmariom admin, second layer: emerald & gold finish on every page ─────────
+   Same rules as above: plain CSS outside the Tailwind layers, only where the side menu is. */
+::selection { background: #bdf0d5; color: #052a1c; }
+@media screen {
+  /* Side menu: the current page is an emerald pill with a gold icon */
+  .glass-sidebar a.nav-on { background: linear-gradient(135deg, #0a4a32, #0f7a50); color: #fff; box-shadow: 0 12px 22px -14px rgba(10,74,50,.95), inset 0 1px 0 rgba(255,255,255,.16); }
+  .glass-sidebar a.nav-on svg { color: #e9c877; opacity: 1; }
+  .glass-sidebar a:not(.nav-on):hover { background: rgba(255,255,255,.7); }
+
+  /* Main actions: emerald gradient */
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="button"][class~="bg-primary"], :is(button, a)[class~="bg-[#1f6f54]"], :is(button, a)[class~="bg-[#12332a]"], :is(button, a)[class~="bg-emerald-600"], :is(button, a)[class~="bg-emerald-700"]):not(:disabled) { background-image: linear-gradient(155deg, #12a86a, #0a6a45); border-color: #0a6a45; color: #fff; box-shadow: 0 10px 20px -12px rgba(10,106,69,.85), inset 0 1px 0 rgba(255,255,255,.22); }
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="button"][class~="bg-primary"], :is(button, a)[class~="bg-[#1f6f54]"], :is(button, a)[class~="bg-[#12332a]"], :is(button, a)[class~="bg-emerald-600"], :is(button, a)[class~="bg-emerald-700"]):not(:disabled):hover { filter: brightness(1.07); transform: translateY(-1px); }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="button"][class*="border"]:not([class~="bg-primary"]):hover { border-color: #12a86a; }
+
+  /* Cards and panels */
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="card"], div[class*="rounded-2xl"][class*="bg-white"][class*="border"], div[class*="rounded-3xl"][class*="bg-white"][class*="border"]) { border-color: #cfe3d8; box-shadow: 0 1px 2px rgba(5,42,28,.04), 0 18px 40px -32px rgba(5,42,28,.5); }
+  :is(.glass-sidebar, .glass-bar) ~ main :is([data-slot="card"], div[class*="rounded-2xl"][class*="bg-white"][class*="border"]):hover { border-color: #a9d8c0; }
+  :is(.glass-sidebar, .glass-bar) ~ main :is([class*="rounded-full"], [class*="rounded-2xl"], [class*="rounded-xl"])[class~="bg-[#1f6f54]"]:not(button, a) { background-image: linear-gradient(145deg, #12a86a, #0a5c3d); box-shadow: 0 6px 14px -8px rgba(10,92,61,.8), inset 0 1px 0 rgba(255,255,255,.28); }
+  :is(.glass-sidebar, .glass-bar) ~ main [class*="rounded-full"][class~="bg-[#12332a]"]:not(button, a) { background-image: linear-gradient(145deg, #12a86a, #0a5c3d); box-shadow: 0 6px 14px -8px rgba(10,92,61,.8), inset 0 1px 0 rgba(255,255,255,.28); }
+
+  /* Tables */
+  :is(.glass-sidebar, .glass-bar) ~ main table:not(.pg-table, .pl-diff, .pl-model) thead th:not([class*="border-["]) { background: linear-gradient(180deg, #f3fbf6, #eaf6ef); color: #0a6a45; }
+  :is(.glass-sidebar, .glass-bar) ~ main table:not(.pg-table, .pl-diff, .pl-model) tbody tr:not([class*="bg-["]):hover > td:not([class*="bg-"]) { background: #f1faf5; }
+
+  /* Fields */
+  :is(.glass-sidebar, .glass-bar) ~ main :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):focus-visible { border-color: #12a86a; box-shadow: 0 0 0 3px rgba(18,168,106,.18); outline: none; }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="switch"][data-state="checked"] { background: linear-gradient(155deg, #12a86a, #0a6a45); }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="badge"] { border-radius: 999px; font-weight: 800; }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="tabs-list"] { border-radius: 14px; background: #e6f3ec; padding: 4px; }
+  :is(.glass-sidebar, .glass-bar) ~ main [data-slot="tabs-trigger"][data-state="active"] { background: linear-gradient(155deg, #0f7a50, #052a1c); color: #fff; border-radius: 11px; }
+
+  /* Scroll bar of the page */
+  :is(.glass-sidebar, .glass-bar) ~ main::-webkit-scrollbar { width: 11px; height: 11px; }
+  :is(.glass-sidebar, .glass-bar) ~ main::-webkit-scrollbar-thumb { background: #b9d6c6; border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+  :is(.glass-sidebar, .glass-bar) ~ main::-webkit-scrollbar-thumb:hover { background: #12a86a; border: 3px solid transparent; background-clip: content-box; }
+
+  /* Dialogs and menus (rendered outside the page) */
+  [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"] { background: rgba(5,42,28,.45); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  [data-slot="dialog-content"], [data-slot="alert-dialog-content"] { border-radius: 24px; border: 1px solid #cfe3d8; box-shadow: 0 40px 80px -30px rgba(5,42,28,.6); }
+  [data-slot="dialog-content"] [data-slot="button"][class~="bg-primary"] { background-image: linear-gradient(155deg, #12a86a, #0a6a45); border-color: #0a6a45; }
+  :is([data-slot="select-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) { border-radius: 14px; border: 1px solid #cfe3d8; box-shadow: 0 24px 48px -24px rgba(5,42,28,.5); }
+}
+/* Phones and small tablets */
+@media screen and (max-width: 640px) {
+  :is(.glass-sidebar, .glass-bar) ~ main h1 { font-size: 22px; }
+  [data-slot="dialog-content"], [data-slot="alert-dialog-content"] { width: calc(100vw - 20px); max-width: calc(100vw - 20px); max-height: calc(100dvh - 20px); overflow-y: auto; border-radius: 20px; padding: 18px; }
+  [data-slot="dialog-footer"] { gap: 8px; }
+  [data-slot="dialog-footer"] > * { flex: 1 1 auto; }
+}
+/* Native pickers that remain (date, time, checkbox, radio): emerald instead of the browser blue */
+:root { accent-color: #0f7a50; }

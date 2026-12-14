@@ -1,0 +1,1639 @@
+"use client"
+
+import { pickFile } from "@/components/nice-file"
+import { askConfirm } from "@/components/nice-dialogs"
+import { Sidebar } from "@/components/sidebar"
+import { Card } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { RoleBadge } from "@/components/role-badge"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays } from "lucide-react"
+import { NiceSelect } from "@/components/ui/nice-select"
+import { useState, useMemo, useEffect, Suspense } from "react"
+import { useSearchParams } from "next/navigation"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { NotificationBell } from "@/components/notification-bell"
+import { gql, useQuery, useMutation } from "@apollo/client"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { cn } from "@/lib/utils"
+import { Switch } from "@/components/ui/switch"
+
+// Define query to fetch all users and their status
+// Added base_salary to the query
+const GET_ALL_EMPLOYEES = gql`
+  query GetAllEmployees {
+    personnelStatus {
+      user {
+        id
+        username
+        role
+        status
+        zktime_id
+        departement
+        email
+        phone
+        cin
+        cnss
+        base_salary
+        photo
+        is_blocked
+        nbmonth
+        is_coupure
+        is_fixed
+      }
+      clockIn
+      clockOut
+      state
+      shift
+      is_blocked
+        schedule {
+        is_coupure
+        is_fixed
+        p1_in
+        p1_out
+        p2_in
+        p2_out
+        fixed_in
+        fixed_out
+        dim_in
+        dim_out
+        lun_in
+        lun_out
+        mar_in
+        mar_out
+        mer_in
+        mer_out
+        jeu_in
+        jeu_out
+        ven_in
+        ven_out
+        sam_in
+        sam_out
+      }
+    }
+  }
+`
+
+const ADD_USER = gql`
+  mutation AddUser($input: UserInput!) {
+    addUser(input: $input) {
+      id
+      username
+      departement
+    }
+  }
+`
+
+const UPDATE_USER = gql`
+  mutation UpdateUser($id: ID!, $input: UserInput!) {
+    updateUser(id: $id, input: $input) {
+      id
+      username
+      departement
+    }
+  }
+`
+
+const DELETE_USER = gql`
+  mutation DeleteUser($id: ID!) {
+    deleteUser(id: $id)
+  }
+`
+
+const UPLOAD_CIN_CARD = gql`
+  mutation UploadCinCard($userId: ID!, $cinPhotoFront: String, $cinPhotoBack: String) {
+    uploadCinCard(userId: $userId, cinPhotoFront: $cinPhotoFront, cinPhotoBack: $cinPhotoBack) {
+      id
+      cin_photo_front
+      cin_photo_back
+    }
+  }
+`
+
+const GET_CIN_CARD = gql`
+  query GetCinCard($userId: ID!) {
+    getCinCard(userId: $userId) {
+      id
+      cin_photo_front
+      cin_photo_back
+      uploaded_at
+    }
+  }
+`
+
+const TOGGLE_USER_BLOCK = gql`
+  mutation ToggleUserBlock($userId: ID!, $isBlocked: Boolean!) {
+    toggleUserBlock(userId: $userId, isBlocked: $isBlocked) {
+      id
+      is_blocked
+    }
+  }
+`
+
+const UPDATE_USER_SCHEDULE = gql`
+  mutation UpdateUserSchedule($userId: ID!, $schedule: ScheduleInput!) {
+    updateUserSchedule(userId: $userId, schedule: $schedule) {
+      user_id
+      is_coupure
+      is_fixed
+      p1_in
+      p1_out
+      p2_in
+      p2_out
+      fixed_in
+      fixed_out
+      dim_in
+      dim_out
+      lun_in
+      lun_out
+      mar_in
+      mar_out
+      mer_in
+      mer_out
+      jeu_in
+      jeu_out
+      ven_in
+      ven_out
+      sam_in
+      sam_out
+    }
+  }
+`
+
+import { getCurrentUser } from "@/lib/mock-data"
+
+export default function EmployeesPage() {
+  return (
+    <Suspense fallback={<div className="flex h-screen w-full items-center justify-center bg-[#fafcfb] font-black uppercase tracking-widest text-[#1f6f54] animate-pulse">Chargement de l'annuaire...</div>}>
+      <EmployeesContent />
+    </Suspense>
+  )
+}
+
+function EmployeesContent() {
+  const [searchQuery, setSearchQuery] = useState("")
+  const [selectedDepartment, setSelectedDepartment] = useState("all")
+  const [cnssFilter, setCnssFilter] = useState("all") // all | with | without
+  const [showAddDialog, setShowAddDialog] = useState(false)
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [showProfileDialog, setShowProfileDialog] = useState(false)
+  const [selectedEmployee, setSelectedEmployee] = useState<any | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+
+  const [openCombobox, setOpenCombobox] = useState(false)
+  const [searchValue, setSearchValue] = useState("")
+  const searchParams = useSearchParams()
+  const userIdParam = searchParams.get("userId")
+
+  const { data, loading, error, refetch } = useQuery(GET_ALL_EMPLOYEES, {
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-and-network",
+    notifyOnNetworkStatusChange: false,
+  });
+
+  const [addUser] = useMutation(ADD_USER);
+
+  const currentUser = getCurrentUser();
+  let permissions: any = {};
+  if (currentUser?.permissions) {
+    try { permissions = JSON.parse(currentUser.permissions) || {}; } catch (e) { }
+  }
+
+  const canAddEmployee = currentUser?.role === 'admin' || permissions?.employees?.add_employee !== false;
+
+  const [updateUser] = useMutation(UPDATE_USER);
+
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    zktecoId: "",
+    department: "",
+    role: "user",
+    phone: "",
+    cin: "",
+    cnss: "",
+    status: "IN" as "IN" | "OUT",
+    baseSalary: "",
+    photo: "",
+    cinPhotoFront: "",
+    cinPhotoBack: "",
+    nbmonth: null as number | null,
+    isCoupure: false,
+    isFixed: false,
+    p1_in: "08:00",
+    p1_out: "12:00",
+    p2_in: "14:00",
+    p2_out: "18:00",
+    fixed_in: "08:00",
+    fixed_out: "17:00",
+    dim_in: "08:00", dim_out: "17:00",
+    lun_in: "08:00", lun_out: "17:00",
+    mar_in: "08:00", mar_out: "17:00",
+    mer_in: "08:00", mer_out: "17:00",
+    jeu_in: "08:00", jeu_out: "17:00",
+    ven_in: "08:00", ven_out: "17:00",
+    sam_in: "08:00", sam_out: "17:00",
+  })
+
+  const [showCinPhotoDialog, setShowCinPhotoDialog] = useState(false)
+  const [cinPhotoToView, setCinPhotoToView] = useState("")
+
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+
+  const [uploadCinCard] = useMutation(UPLOAD_CIN_CARD);
+  const [deleteUser] = useMutation(DELETE_USER, {
+    onCompleted: () => {
+      refetch();
+      setShowDeleteConfirm(false);
+      setShowEditDialog(false);
+      setSelectedEmployee(null);
+    }
+  });
+
+  const [toggleUserBlock] = useMutation(TOGGLE_USER_BLOCK, {
+    onCompleted: () => refetch(),
+    optimisticResponse: (variables) => ({
+      toggleUserBlock: {
+        __typename: 'User',
+        id: variables.userId,
+        is_blocked: variables.isBlocked
+      }
+    })
+  });
+
+  const [updateUserSchedule] = useMutation(UPDATE_USER_SCHEDULE);
+
+  const { data: cinData, loading: loadingCin, refetch: refetchCin } = useQuery(GET_CIN_CARD, {
+    variables: { userId: selectedEmployee?.id },
+    skip: !selectedEmployee?.id,
+    fetchPolicy: "network-only"
+  });
+
+  // Sync CIN photos to formData when they load and we are in edit mode
+  useEffect(() => {
+    if (showEditDialog && cinData?.getCinCard) {
+      setFormData(prev => ({
+        ...prev,
+        cinPhotoFront: cinData.getCinCard.cin_photo_front || "",
+        cinPhotoBack: cinData.getCinCard.cin_photo_back || ""
+      }));
+    }
+  }, [cinData, showEditDialog]);
+
+  // Transform Data
+  const employees = useMemo(() => {
+    if (!data?.personnelStatus) return [];
+    return data.personnelStatus.map((p: any) => ({
+      id: p.user.id,
+      name: p.user.username,
+      email: p.user.email || "",
+      rawDepartment: p.user.departement || "",
+      phone: p.user.phone || "",
+      cin: p.user.cin || "",
+      cnss: p.user.cnss || "",
+      department: p.user.departement || "Non assigné",
+      role: p.user.role || "user",
+      zktecoId: p.user.zktime_id?.toString() || "",
+      status: p.state === "Avec Pointage" ? "IN" : "OUT",
+      baseSalary: p.user.base_salary || 0,
+      photo: p.user.photo || "",
+      is_blocked: !!p.user.is_blocked,
+      nbmonth: p.user.nbmonth || null,
+      managerId: null,
+      isCoupure: p.schedule?.is_coupure || false,
+      isFixed: p.schedule?.is_fixed || false,
+      p1_in: p.schedule?.p1_in || "08:00",
+      p1_out: p.schedule?.p1_out || "12:00",
+      p2_in: p.schedule?.p2_in || "14:00",
+      p2_out: p.schedule?.p2_out || "18:00",
+      fixed_in: p.schedule?.fixed_in || "08:00",
+      fixed_out: p.schedule?.fixed_out || "17:00",
+      dim_in: p.schedule?.dim_in || "08:00", dim_out: p.schedule?.dim_out || "17:00",
+      lun_in: p.schedule?.lun_in || "08:00", lun_out: p.schedule?.lun_out || "17:00",
+      mar_in: p.schedule?.mar_in || "08:00", mar_out: p.schedule?.mar_out || "17:00",
+      mer_in: p.schedule?.mer_in || "08:00", mer_out: p.schedule?.mer_out || "17:00",
+      jeu_in: p.schedule?.jeu_in || "08:00", jeu_out: p.schedule?.jeu_out || "17:00",
+      ven_in: p.schedule?.ven_in || "08:00", ven_out: p.schedule?.ven_out || "17:00",
+      sam_in: p.schedule?.sam_in || "08:00", sam_out: p.schedule?.sam_out || "17:00",
+    }));
+  }, [data]);
+
+  // Handle auto-scroll to user from notification
+  useEffect(() => {
+    if (!userIdParam || employees.length === 0) return;
+
+    // 1. Open profile if found
+    const targetUser = employees.find((e: any) => e.id === userIdParam);
+    if (targetUser) {
+      setSelectedEmployee(targetUser);
+      setShowProfileDialog(true);
+    }
+
+    // 2. Clear filters
+    if (searchQuery) setSearchQuery("");
+    if (selectedDepartment !== "all") setSelectedDepartment("all");
+    if (cnssFilter !== "all") setCnssFilter("all");
+
+    // 3. Poll for the card to scroll to
+    let attempts = 0;
+    const interval = setInterval(() => {
+      const element = document.getElementById(`employee-card-${userIdParam}`);
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        element.classList.add('ring-8', 'ring-[#1f6f54]/40', 'ring-offset-4', 'transition-all', 'duration-500', 'z-20', 'relative');
+        setTimeout(() => {
+          element.classList.remove('ring-8', 'ring-[#1f6f54]/40', 'ring-offset-4');
+        }, 5000);
+        clearInterval(interval);
+      }
+      if (attempts++ > 20) clearInterval(interval);
+    }, 200);
+
+    return () => clearInterval(interval);
+  }, [userIdParam, employees.length > 0]);
+
+  const filteredEmployees = employees
+    .filter((employee: any) => {
+      const matchesSearch =
+        employee.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (employee.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+        employee.department.toLowerCase().includes(searchQuery.toLowerCase())
+
+      const matchesDepartment = selectedDepartment === "all" || employee.department === selectedDepartment
+
+      const hasCnss = !!(employee.cnss && String(employee.cnss).trim())
+      const matchesCnss =
+        cnssFilter === "all" ||
+        (cnssFilter === "with" && hasCnss) ||
+        (cnssFilter === "without" && !hasCnss)
+
+      return matchesSearch && matchesDepartment && matchesCnss
+    })
+    .sort((a: any, b: any) => {
+      if (a.is_blocked === b.is_blocked) return 0;
+      return a.is_blocked ? 1 : -1;
+    })
+
+  const uniqueDepartments = useMemo(() => {
+    const fromEmployees = employees.map((e: any) => e.department).filter(Boolean);
+    const defaults = ["Cuisine", "Caisse"];
+    return Array.from(new Set([...defaults, ...fromEmployees]));
+  }, [employees]);
+
+  const resetForm = () => {
+    setFormData({
+      name: "",
+      email: "",
+      zktecoId: "",
+      department: "",
+      role: "user",
+      phone: "",
+      cin: "",
+      cnss: "",
+      status: "IN",
+      baseSalary: "",
+      photo: "",
+      cinPhotoFront: "",
+      cinPhotoBack: "",
+      nbmonth: null,
+      isCoupure: false,
+      isFixed: false,
+      p1_in: "08:00",
+      p1_out: "12:00",
+      p2_in: "14:00",
+      p2_out: "18:00",
+      fixed_in: "08:00",
+      fixed_out: "17:00",
+      dim_in: "08:00", dim_out: "17:00",
+      lun_in: "08:00", lun_out: "17:00",
+      mar_in: "08:00", mar_out: "17:00",
+      mer_in: "08:00", mer_out: "17:00",
+      jeu_in: "08:00", jeu_out: "17:00",
+      ven_in: "08:00", ven_out: "17:00",
+      sam_in: "08:00", sam_out: "17:00",
+    })
+  }
+
+  const compressImage = (file: File, maxWidth = 1200, quality = 0.7): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.src = url;
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+        } else {
+          if (height > maxWidth) {
+            width = Math.round((width * maxWidth) / height);
+            height = maxWidth;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Could not get canvas context"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+    });
+  };
+
+  const handleCinFrontFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert("L'image est trop grande (max 10Mo)")
+        return
+      }
+      try {
+        const compressed = await compressImage(file, 1600, 0.8);
+        setFormData({ ...formData, cinPhotoFront: compressed })
+      } catch (e) {
+        console.error("Compression error:", e);
+        // Fallback to original if compression fails
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          setFormData({ ...formData, cinPhotoFront: reader.result as string })
+        }
+        reader.readAsDataURL(file)
+      }
+    }
+  }
+
+  const handleCinBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert("L'image est trop grande (max 10Mo)")
+        return
+      }
+      try {
+        const compressed = await compressImage(file, 1600, 0.8);
+        setFormData({ ...formData, cinPhotoBack: compressed })
+      } catch (e) {
+        console.error("Compression error:", e);
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          setFormData({ ...formData, cinPhotoBack: reader.result as string })
+        }
+        reader.readAsDataURL(file)
+      }
+    }
+  }
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) { // 10MB limit
+        alert("L'image est trop grande (max 10Mo)")
+        return
+      }
+      try {
+        const compressed = await compressImage(file, 800, 0.7); // Smaller for profile photo
+        setFormData({ ...formData, photo: compressed })
+      } catch (e) {
+        console.error("Compression error:", e);
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          setFormData({ ...formData, photo: reader.result as string })
+        }
+        reader.readAsDataURL(file)
+      }
+    }
+  }
+
+  const handleAddEmployee = async () => {
+    setIsSaving(true);
+    try {
+      const res = await addUser({
+        variables: {
+          input: {
+            username: formData.name,
+            email: formData.email,
+            phone: formData.phone,
+            cin: formData.cin,
+            cnss: formData.cnss || null,
+            departement: formData.department,
+            role: formData.role,
+            zktime_id: formData.zktecoId ? parseInt(formData.zktecoId) : null,
+            status: formData.status,
+            base_salary: formData.baseSalary ? parseFloat(formData.baseSalary) : 0,
+            photo: formData.photo,
+            nbmonth: formData.nbmonth,
+            is_coupure: formData.isCoupure,
+            is_fixed: formData.isFixed
+          }
+        }
+      });
+
+      const newUserId = res.data?.addUser?.id;
+
+      if (newUserId && (formData.cinPhotoFront || formData.cinPhotoBack)) {
+        await uploadCinCard({
+          variables: {
+            userId: newUserId,
+            cinPhotoFront: formData.cinPhotoFront || null,
+            cinPhotoBack: formData.cinPhotoBack || null
+          }
+        });
+      }
+
+      // Working hours are set in the weekly planning, not here.
+
+      setShowAddDialog(false)
+      resetForm()
+      await refetch()
+    } catch (e) {
+      console.error(e)
+      alert("Erreur lors de la création")
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  const handleEditClick = (employee: any) => {
+    setSelectedEmployee(employee)
+    setFormData({
+      name: employee.name,
+      email: employee.email,
+      zktecoId: employee.zktecoId,
+      department: employee.rawDepartment ?? "",
+      role: employee.role,
+      phone: employee.phone || "",
+      cin: employee.cin || "",
+      cnss: employee.cnss || "",
+      status: employee.status || "IN",
+      baseSalary: employee.baseSalary?.toString() || "",
+      photo: employee.photo || "",
+      cinPhotoFront: employee.cinPhotoFront || "",
+      cinPhotoBack: employee.cinPhotoBack || "",
+      nbmonth: employee.nbmonth || null,
+      isCoupure: employee.isCoupure || false,
+      isFixed: employee.isFixed || false,
+      p1_in: employee.p1_in || "",
+      p1_out: employee.p1_out || "",
+      p2_in: employee.p2_in || "",
+      p2_out: employee.p2_out || "",
+      fixed_in: employee.fixed_in || "",
+      fixed_out: employee.fixed_out || "",
+      dim_in: employee.dim_in || "08:00", dim_out: employee.dim_out || "17:00",
+      lun_in: employee.lun_in || "08:00", lun_out: employee.lun_out || "17:00",
+      mar_in: employee.mar_in || "08:00", mar_out: employee.mar_out || "17:00",
+      mer_in: employee.mer_in || "08:00", mer_out: employee.mer_out || "17:00",
+      jeu_in: employee.jeu_in || "08:00", jeu_out: employee.jeu_out || "17:00",
+      ven_in: employee.ven_in || "08:00", ven_out: employee.ven_out || "17:00",
+      sam_in: employee.sam_in || "08:00", sam_out: employee.sam_out || "17:00",
+    })
+    setShowEditDialog(true)
+  }
+
+  const handleUpdateEmployee = async () => {
+    if (!selectedEmployee) return;
+    setIsSaving(true);
+    try {
+      await updateUser({
+        variables: {
+          id: selectedEmployee.id,
+          input: {
+            username: formData.name,
+            email: formData.email,
+            phone: formData.phone,
+            cin: formData.cin,
+            cnss: formData.cnss || null,
+            departement: formData.department,
+            role: formData.role,
+            zktime_id: formData.zktecoId ? parseInt(formData.zktecoId) : null,
+            status: formData.status,
+            base_salary: formData.baseSalary ? parseFloat(formData.baseSalary) : 0,
+            photo: formData.photo,
+            nbmonth: formData.nbmonth,
+            is_coupure: formData.isCoupure,
+            is_fixed: formData.isFixed
+          }
+        }
+      })
+
+      // Upload CIN photos if provided
+      if (formData.cinPhotoFront || formData.cinPhotoBack) {
+        await uploadCinCard({
+          variables: {
+            userId: selectedEmployee.id,
+            cinPhotoFront: formData.cinPhotoFront || null,
+            cinPhotoBack: formData.cinPhotoBack || null
+          }
+        });
+        await refetchCin();
+      }
+
+      // Working hours are set in the weekly planning: this form never rewrites them.
+
+      setShowEditDialog(false)
+      setSelectedEmployee(null)
+      resetForm()
+      await refetch()
+    } catch (e) {
+      console.error(e)
+      alert("Erreur lors de la modification")
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  const handleDeleteUser = async () => {
+    if (!selectedEmployee) return;
+    try {
+      await deleteUser({
+        variables: { id: selectedEmployee.id }
+      });
+      // The onCompleted callback in useMutation handles the rest (refetch, closing dialogs)
+    } catch (e) {
+      console.error(e);
+      alert("Erreur lors de la suppression de l'employé");
+    }
+  }
+
+  const handleViewProfile = (employee: any) => {
+    setSelectedEmployee(employee)
+    setShowProfileDialog(true)
+  }
+
+  const [localBlocking, setLocalBlocking] = useState<Record<string, boolean>>({})
+  const [view, setViewState] = useState<"cards" | "list">("cards")
+  useEffect(() => { if (localStorage.getItem("bey_employees_view") === "list") setViewState("list") }, [])
+  const setView = (v: "cards" | "list") => { setViewState(v); localStorage.setItem("bey_employees_view", v) }
+
+  if (loading) return <div className="flex h-screen items-center justify-center bg-[#f4f8f5]">Chargement des employés...</div>;
+  if (error) return <div className="flex h-screen items-center justify-center bg-[#f4f8f5]">Erreur de chargement</div>;
+
+  const toggleAccess = async (employee: any, checked: boolean) => {
+    if (!(await askConfirm(`Voulez-vous ${checked ? 'débloquer' : 'bloquer'} l'employé ${employee.name} ?`))) return
+    const newBlockedStatus = !checked
+    setLocalBlocking(prev => ({ ...prev, [employee.id]: newBlockedStatus }))
+    try {
+      await toggleUserBlock({ variables: { userId: employee.id, isBlocked: newBlockedStatus } })
+    } catch (e) {
+      setLocalBlocking(prev => { const next = { ...prev }; delete next[employee.id]; return next })
+      alert("Erreur lors de la modification de l'accès")
+    }
+  }
+
+  return (
+    <div className="flex h-screen overflow-hidden flex-col bg-[#f4f8f5] lg:flex-row">
+      <Sidebar />
+
+      <main className="flex-1 overflow-y-auto pt-16 lg:pt-0 h-full">
+        <style>{EM_CSS}</style>
+        <div className="em">
+          {/* Header */}
+          <div className="em-top">
+            <div>
+              <p className="pa-eyebrow">Équipe</p>
+              <h1>Employés</h1>
+              <p className="em-sub">Toutes les fiches de votre équipe, au même endroit.</p>
+            </div>
+            <div className="em-acts">
+              <NotificationBell />
+              {canAddEmployee && (
+                <button type="button" className="em-add" onClick={() => setShowAddDialog(true)}><UserPlus />Ajouter un employé</button>
+              )}
+            </div>
+          </div>
+
+          {/* Summary */}
+          <div className="em-hero">
+            <div className="em-kpi big"><span><Users /></span><div><b>{employees.length}</b><small>{employees.length > 1 ? "employés" : "employé"}</small></div></div>
+            <div className="em-kpi"><span className="live"><i /></span><div><b>{employees.filter((e: any) => e.status === "IN").length}</b><small>présents maintenant</small></div></div>
+            <div className="em-kpi"><span><Building2 /></span><div><b>{uniqueDepartments.length}</b><small>{uniqueDepartments.length > 1 ? "équipes" : "équipe"}</small></div></div>
+            <div className="em-kpi"><span><ShieldCheck /></span><div><b>{employees.filter((e: any) => e.cnss && String(e.cnss).trim()).length}</b><small>avec CNSS</small></div></div>
+            <div className="em-kpi"><span><Lock /></span><div><b>{employees.filter((e: any) => (localBlocking[e.id] !== undefined ? localBlocking[e.id] : e.is_blocked)).length}</b><small>accès bloqués</small></div></div>
+          </div>
+
+          {/* Search and filters */}
+          <div className="em-bar">
+            <label className="em-search"><Search aria-hidden /><input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Rechercher par nom, e-mail ou équipe…" aria-label="Rechercher un employé" />{searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X /></button>}</label>
+            <NiceSelect className="em-sel" aria-label="Équipe" value={selectedDepartment} onChange={(e: any) => setSelectedDepartment(e.target.value)}>
+              <option value="all">Toutes les équipes</option>
+              {uniqueDepartments.map((dept: string) => <option key={dept} value={dept}>{dept}</option>)}
+            </NiceSelect>
+            <NiceSelect className="em-sel" aria-label="CNSS" value={cnssFilter} onChange={(e: any) => setCnssFilter(e.target.value)}>
+              <option value="all">CNSS : tous</option>
+              <option value="with">Avec CNSS</option>
+              <option value="without">Sans CNSS</option>
+            </NiceSelect>
+            <span className="em-count"><b>{filteredEmployees.length}</b> {filteredEmployees.length > 1 ? "affichés" : "affiché"}</span>
+            <div className="em-view" role="group" aria-label="Affichage">
+              <button type="button" className={view === "cards" ? "on" : ""} onClick={() => setView("cards")} title="Cartes" aria-label="Afficher en cartes" aria-pressed={view === "cards"}><LayoutGrid /></button>
+              <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")} title="Liste" aria-label="Afficher en liste" aria-pressed={view === "list"}><Rows3 /></button>
+            </div>
+          </div>
+
+          {uniqueDepartments.length > 1 && (
+            <div className="em-chips" role="group" aria-label="Équipes">
+              <button type="button" className={selectedDepartment === "all" ? "on" : ""} onClick={() => setSelectedDepartment("all")}>Toutes<b>{employees.length}</b></button>
+              {uniqueDepartments.map((dept: string) => (
+                <button type="button" key={dept} className={selectedDepartment === dept ? "on" : ""} onClick={() => setSelectedDepartment(selectedDepartment === dept ? "all" : dept)}>{dept}<b>{employees.filter((e: any) => e.department === dept).length}</b></button>
+              ))}
+            </div>
+          )}
+
+          {view === "list" && filteredEmployees.length > 0 && (
+            <div className="em-list">
+              <div className="em-row em-rhead"><span>Employé</span><span>Téléphone</span><span>CNSS</span><span>ID pointeuse</span><span>Salaire</span><span>Accès</span><span /></div>
+              {filteredEmployees.map((employee: any) => {
+                const blocked = localBlocking[employee.id] !== undefined ? localBlocking[employee.id] : employee.is_blocked
+                const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
+                return (
+                  <div key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-row", blocked && "off")}>
+                    <span className="who">
+                      <span className="em-ava sm">{employee.photo ? <img src={employee.photo} alt="" /> : <span>{employee.name?.charAt(0)}</span>}{employee.status === "IN" && <i title="Présent maintenant" />}</span>
+                      <span className="nm"><b title={employee.name}>{employee.name}</b><small>{employee.department}</small></span>
+                    </span>
+                    <span data-l="Téléphone">{employee.phone ? <a href={`tel:${employee.phone}`}>{employee.phone}</a> : <em>—</em>}</span>
+                    <span data-l="CNSS">{employee.cnss ? <span className="em-ok">{employee.cnss}</span> : <em>—</em>}</span>
+                    <span data-l="ID pointeuse">{employee.zktecoId || <em>—</em>}</span>
+                    <span data-l="Salaire">{seeSalary ? (employee.baseSalary > 0 ? `${employee.baseSalary.toLocaleString('fr-FR')} TND` : <em>—</em>) : <span className="em-hide">••••••</span>}</span>
+                    <span className="acc"><Switch checked={!blocked} onCheckedChange={(checked) => toggleAccess(employee, checked)} aria-label={`Accès de ${employee.name}`} /></span>
+                    <span className="btns">
+                      <button type="button" onClick={() => handleViewProfile(employee)} disabled={employee.is_blocked} title="Voir le profil" aria-label="Voir le profil"><Eye /></button>
+                      <button type="button" className="go" onClick={() => handleEditClick(employee)} title="Modifier" aria-label="Modifier"><Edit /></button>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <div className="em-grid" hidden={view !== "cards"}>
+            {view === "cards" && filteredEmployees.map((employee: any) => {
+              const blocked = localBlocking[employee.id] !== undefined ? localBlocking[employee.id] : employee.is_blocked
+              const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
+              return (
+                <article key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-card", blocked && "off")}>
+                  <div className="em-band">
+                    <RoleBadge role={employee.role} />
+                    <label className="em-access" title={blocked ? "Accès bloqué" : "Accès autorisé"}>
+                      <span>{blocked ? "Bloqué" : "Accès"}</span>
+                      <Switch
+                        checked={!blocked}
+                        onCheckedChange={(checked) => toggleAccess(employee, checked)}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="em-id">
+                    <div className="em-ava">
+                      {employee.photo ? <img src={employee.photo} alt="" /> : <span>{employee.name?.charAt(0)}</span>}
+                      {employee.status === "IN" && <i title="Présent maintenant" />}
+                    </div>
+                    <div className="em-name">
+                      <h3 title={employee.name}>{employee.name}</h3>
+                      <p><span className="em-team">{employee.department}</span>{employee.status === "IN" && <span className="em-in">Présent</span>}</p>
+                    </div>
+                  </div>
+
+                  <dl className="em-info">
+                    <div className="wide"><dt><Mail />E-mail</dt><dd title={employee.email}>{employee.email || <em>Non renseigné</em>}</dd></div>
+                    <div><dt><Phone />Téléphone</dt><dd>{employee.phone ? <a href={`tel:${employee.phone}`}>{employee.phone}</a> : <em>Non renseigné</em>}</dd></div>
+                    <div><dt><CreditCard />CIN</dt><dd>{employee.cin || <em>Non renseigné</em>}</dd></div>
+                    <div><dt><DollarSign />Salaire</dt><dd>{seeSalary ? (employee.baseSalary > 0 ? `${employee.baseSalary.toLocaleString('fr-FR')} TND` : <em>Non défini</em>) : <span className="em-hide">••••••</span>}</dd></div>
+                    <div><dt><Fingerprint />ID pointeuse</dt><dd>{employee.zktecoId ? employee.zktecoId : <em>Non défini</em>}</dd></div>
+                    <div><dt><ShieldCheck />CNSS</dt><dd>{employee.cnss ? <span className="em-ok">{employee.cnss}</span> : <em>Non défini</em>}</dd></div>
+                    <div><dt><Clock />Horaire</dt><dd className="wrap">
+                      {employee.isCoupure
+                        ? <>{employee.p1_in?.slice(0, 5)} – {employee.p1_out?.slice(0, 5)}<br />{employee.p2_in?.slice(0, 5)} – {employee.p2_out?.slice(0, 5)}</>
+                        : employee.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>}
+                      {(employee.isFixed || employee.isCoupure) && <small>{employee.isCoupure ? "Mode coupure" : "Mode fixe"}</small>}
+                    </dd></div>
+                  </dl>
+
+                  <div className="em-foot">
+                    <button type="button" onClick={() => handleViewProfile(employee)} disabled={employee.is_blocked}><Eye />Profil</button>
+                    <button type="button" className="go" onClick={() => handleEditClick(employee)}><Edit />Modifier</button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+
+          {/* Empty State */}
+          {filteredEmployees.length === 0 && (
+            <div className="em-empty">
+              <span><Search /></span>
+              <h3>Aucun employé trouvé</h3>
+              <p>Essayez de modifier la recherche ou les filtres.</p>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Add/Edit Dialog */}
+      <Dialog
+        open={showAddDialog || showEditDialog}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowAddDialog(false)
+            setShowEditDialog(false)
+            resetForm()
+          }
+        }}
+      >
+        <DialogContent showCloseButton={false} className="em-form bg-white border-0 w-[95vw] max-w-[95vw] p-0 overflow-hidden gap-0 overflow-y-auto">
+          <DialogHeader className="ef-head">
+            <button type="button" className="ep-x" onClick={() => { setShowAddDialog(false); setShowEditDialog(false); resetForm() }} aria-label="Fermer"><X /></button>
+            <span className="ef-ico">{showAddDialog ? <UserPlus /> : <Edit />}</span>
+            <div>
+              <p className="ep-eye">{showAddDialog ? "Nouvelle fiche" : "Fiche employé"}</p>
+              <DialogTitle className="ef-title">{showAddDialog ? "Ajouter un employé" : "Modifier l'employé"}</DialogTitle>
+            </div>
+          </DialogHeader>
+
+          <div className="p-5 sm:p-6 md:p-8 space-y-6 sm:space-y-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+              <div className="sm:col-span-2 flex flex-col items-center justify-center mb-6">
+                <div className="relative group">
+                  <div className="h-28 w-28 sm:h-32 sm:w-32 rounded-full bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold text-3xl shadow-inner overflow-hidden">
+                    {formData.photo ? (
+                      <img src={formData.photo} alt="Preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <Camera className="h-10 w-10 opacity-20" />
+                    )}
+                  </div>
+                  <button type="button" aria-label="Photo de profil" className="absolute bottom-0 right-0 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Photo de profil", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleFileChange({ target: { files: [f] } } as any) }}>
+                    <Upload className="h-5 w-5" />
+                  </button>
+                </div>
+                <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Photo de profil</p>
+              </div>
+
+              {/* CIN Photos Upload - Front and Back */}
+              <div className="sm:col-span-2">
+                <p className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54] mb-4 text-center">
+                  Photos de la CIN (Recto & Verso)
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Front */}
+                  <div className="flex flex-col items-center">
+                    <div className="relative group">
+                      <div className="h-40 w-64 rounded-lg bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold shadow-inner overflow-hidden">
+                        {formData.cinPhotoFront ? (
+                          <img
+                            src={formData.cinPhotoFront}
+                            alt="CIN Recto"
+                            className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                            onClick={() => {
+                              setCinPhotoToView(formData.cinPhotoFront)
+                              setShowCinPhotoDialog(true)
+                            }}
+                          />
+                        ) : (
+                          <div className="text-center">
+                            <CreditCard className="h-12 w-12 mx-auto opacity-20 mb-2" />
+                            <p className="text-xs opacity-50">Recto</p>
+                          </div>
+                        )}
+                      </div>
+                      <button type="button" aria-label="Carte d’identitÃ©, recto" className="absolute bottom-2 right-2 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Carte d’identitÃ©, recto", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleCinFrontFileChange({ target: { files: [f] } } as any) }}>
+                        <Upload className="h-5 w-5" />
+                      </button>
+                    </div>
+                    <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Recto (Face)</p>
+                  </div>
+
+                  {/* Back */}
+                  <div className="flex flex-col items-center">
+                    <div className="relative group">
+                      <div className="h-40 w-64 rounded-lg bg-[#f4f8f5] border-2 border-[#b9cfc4]/30 flex items-center justify-center text-[#1f6f54] font-bold shadow-inner overflow-hidden">
+                        {formData.cinPhotoBack ? (
+                          <img
+                            src={formData.cinPhotoBack}
+                            alt="CIN Verso"
+                            className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                            onClick={() => {
+                              setCinPhotoToView(formData.cinPhotoBack)
+                              setShowCinPhotoDialog(true)
+                            }}
+                          />
+                        ) : (
+                          <div className="text-center">
+                            <CreditCard className="h-12 w-12 mx-auto opacity-20 mb-2" />
+                            <p className="text-xs opacity-50">Verso</p>
+                          </div>
+                        )}
+                      </div>
+                      <button type="button" aria-label="Carte d’identitÃ©, verso" className="absolute bottom-2 right-2 h-10 w-10 bg-[#1f6f54] text-white rounded-full flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#175542] transition-colors border-2 border-white" onClick={async () => { const f = await pickFile({ title: "Carte d’identitÃ©, verso", accept: "image/*", hint: "Image JPG ou PNG, 10 Mo maximum", maxMb: 10, camera: true }); if (f) handleCinBackFileChange({ target: { files: [f] } } as any) }}>
+                        <Upload className="h-5 w-5" />
+                      </button>
+                    </div>
+                    <p className="mt-2 text-xs font-medium text-[#1f6f54] uppercase tracking-wider">Verso (Dos)</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54]">
+                  Information Personnelle
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Nom complet</label>
+                <Input
+                  placeholder="Ex: Jean Dupont"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Email professionnel</label>
+                <Input
+                  type="email"
+                  placeholder="jean@gestion.com"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Téléphone</label>
+                <Input
+                  placeholder="Ex: 20 123 456"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">CIN</label>
+                <Input
+                  placeholder="Numéro de carte d'identité"
+                  value={formData.cin}
+                  onChange={(e) => setFormData({ ...formData, cin: e.target.value })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">
+                  CNSS <span className="text-xs text-[#1f6f54]/60">({formData.cnss?.length || 0}/15)</span>
+                </label>
+                <Input
+                  placeholder="Numéro CNSS (15 caractères)"
+                  value={formData.cnss}
+                  maxLength={15}
+                  onChange={(e) => setFormData({ ...formData, cnss: e.target.value.slice(0, 15) })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="sm:col-span-2 mt-2">
+                <label className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#1f6f54]">
+                  Information Professionnelle
+                </label>
+              </div>
+
+              <div className="space-y-2 flex flex-col">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Département</label>
+                <Popover open={openCombobox} onOpenChange={setOpenCombobox}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={openCombobox}
+                      className="justify-between w-full h-12 sm:h-14 text-base sm:text-lg border-[#b9cfc4]/30 bg-white font-normal hover:bg-white"
+                    >
+                      {formData.department
+                        ? formData.department
+                        : "Sélectionner un département..."}
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[300px] p-0 shadow-xl" align="start">
+                    <Command>
+                      <CommandInput placeholder="Rechercher ou créer..." onValueChange={setSearchValue} />
+                      <CommandList>
+                        <CommandEmpty>
+                          <div className="p-2">
+                            <p className="text-sm text-gray-500 mb-2">Aucun département trouvé.</p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full justify-start text-left text-blue-600 border-blue-200 hover:bg-blue-50"
+                              onClick={() => {
+                                setFormData({ ...formData, department: searchValue })
+                                setOpenCombobox(false)
+                              }}
+                            >
+                              Créer "{searchValue}"
+                            </Button>
+                          </div>
+                        </CommandEmpty>
+                        <CommandGroup>
+                          {uniqueDepartments.map((dept) => (
+                            <CommandItem
+                              key={dept}
+                              value={dept}
+                              onSelect={(currentValue) => {
+                                setFormData({ ...formData, department: dept }) // Use dept not currentValue (lowercased)
+                                setOpenCombobox(false)
+                              }}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-2 h-4 w-4",
+                                  formData.department === dept ? "opacity-100" : "opacity-0"
+                                )}
+                              />
+                              {dept}
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Rôle</label>
+                <Select
+                  value={formData.role}
+                  onValueChange={(value: any) => setFormData({ ...formData, role: value })}
+                >
+                  <SelectTrigger className="bg-white border-[#b9cfc4]/30 h-12 sm:h-14 text-base sm:text-lg">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="user" className="text-base sm:text-lg py-3">
+                      Employé
+                    </SelectItem>
+                    <SelectItem value="manager" className="text-base sm:text-lg py-3">
+                      Manager
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">ID ZKTeco</label>
+                <Input
+                  placeholder="Identifiant pointeuse"
+                  value={formData.zktecoId}
+                  onChange={(e) => setFormData({ ...formData, zktecoId: e.target.value })}
+                  className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-base sm:text-lg font-medium text-[#12332a]">Salaire de base (TND)</label>
+                {(currentUser?.role === 'admin' || permissions.employees?.view_salary) ? (
+                  <Input
+                    type="number"
+                    placeholder="Ex: 1200.00"
+                    value={formData.baseSalary}
+                    onChange={(e) => setFormData({ ...formData, baseSalary: e.target.value })}
+                    className="bg-white border-[#b9cfc4]/30 focus:border-[#1f6f54] h-12 sm:h-14 text-base sm:text-lg"
+                  />
+                ) : (
+                  <Input
+                    type="text"
+                    value="******"
+                    disabled
+                    className="bg-gray-100 border-[#b9cfc4]/30 h-12 sm:h-14 text-base sm:text-lg cursor-not-allowed"
+                  />
+                )}
+              </div>
+
+            </div>
+
+            <div className="sm:col-span-2 pt-6 mt-4 border-t border-[#b9cfc4]/20">
+              <WeekHours userId={showEditDialog && selectedEmployee ? Number(selectedEmployee.id) : null} />
+            </div>
+          </div>
+
+          <DialogFooter className="p-5 sm:p-6 md:p-8 bg-[#f4f8f5] border-t border-[#b9cfc4]/20">
+            <div className="ef-bar flex flex-col-reverse sm:flex-row w-full items-center justify-between gap-4">
+              {/* Delete Button (Only in Edit Mode) */}
+              {!showAddDialog && currentUser?.role === "admin" && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  aria-label="Supprimer l'employé" className="ef-del text-red-600 hover:text-red-700 hover:bg-red-50 h-10 sm:h-12 px-4 w-full sm:w-auto"
+                >
+                  <Trash2 className="mr-2 h-5 w-5" />
+                  <span className="ef-del-t">Supprimer l'employé</span>
+                </Button>
+              )}
+
+              <div className="ef-acts flex flex-col sm:flex-row flex-1 justify-end gap-3 sm:gap-4 w-full sm:w-auto">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowAddDialog(false)
+                    setShowEditDialog(false)
+                    resetForm()
+                  }}
+                  className="border-[#b9cfc4]/50 text-[#4d665d] hover:bg-white h-10 sm:h-12 text-base w-full sm:w-auto"
+                >
+                  Annuler
+                </Button>
+                <Button
+                  onClick={showAddDialog ? handleAddEmployee : handleUpdateEmployee}
+                  className="bg-[#1f6f54] hover:bg-[#175542] text-white shadow-md h-10 sm:h-12 text-base w-full sm:w-auto sm:min-w-[160px] flex items-center justify-center"
+                  disabled={!formData.name || isSaving}
+                >
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Enregistrement...
+                    </>
+                  ) : (
+                    showAddDialog ? "Créer le profil" : "Enregistrer"
+                  )}
+                </Button>
+              </div>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* View Profile Dialog */}
+      <Dialog open={showProfileDialog} onOpenChange={setShowProfileDialog}>
+        <DialogContent showCloseButton={false} className="em-prof bg-white border-0 w-[95vw] max-w-[95vw] p-0 overflow-hidden gap-0 overflow-y-auto">
+          {selectedEmployee && (() => {
+            const e = selectedEmployee
+            const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
+            const cin = cinData?.getCinCard
+            return (
+              <>
+                <div className={cn("ep-head", e.is_blocked && "off")}>
+                  <button type="button" className="ep-x" onClick={() => setShowProfileDialog(false)} aria-label="Fermer"><X /></button>
+                  <p className="ep-eye">Fiche employé</p>
+                  <div className="ep-who">
+                    <div className="ep-ava">
+                      {e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0)}</span>}
+                      {e.status === "IN" && <i />}
+                    </div>
+                    <div className="ep-name">
+                      <DialogTitle asChild><h2>{e.name}</h2></DialogTitle>
+                      <p>
+                        <span className="ep-chip">{e.department}</span>
+                        <RoleBadge role={e.role} />
+                        <span className={cn("ep-chip", e.status === "IN" ? "in" : "out")}>{e.status === "IN" ? "Présent" : "Absent"}</span>
+                        {e.is_blocked && <span className="ep-chip lock">Accès bloqué</span>}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="ep-quick">
+                    {e.phone && <a href={`tel:${e.phone}`}><Phone />Appeler</a>}
+                    {e.email && <a href={`mailto:${e.email}`}><Mail />Écrire</a>}
+                  </div>
+                </div>
+
+                <div className="ep-body">
+                  <p className="ep-sec">Coordonnées</p>
+                  <dl className="em-info ep-info">
+                    <div className="wide"><dt><Mail />E-mail</dt><dd title={e.email}>{e.email || <em>Non renseigné</em>}</dd></div>
+                    <div><dt><Phone />Téléphone</dt><dd>{e.phone || <em>Non renseigné</em>}</dd></div>
+                    <div><dt><CreditCard />CIN</dt><dd>{e.cin || <em>Non renseigné</em>}</dd></div>
+                  </dl>
+
+                  <p className="ep-sec">Travail</p>
+                  <dl className="em-info ep-info">
+                    <div><dt><DollarSign />Salaire de base</dt><dd>{seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString('fr-FR')} TND` : <em>Non défini</em>) : <span className="em-hide">••••••</span>}</dd></div>
+                    <div><dt><Fingerprint />ID pointeuse</dt><dd>{e.zktecoId || <em>Non défini</em>}</dd></div>
+                    <div><dt><ShieldCheck />CNSS</dt><dd>{e.cnss ? <span className="em-ok">{e.cnss}</span> : <em>Non défini</em>}</dd></div>
+                    <div><dt><Clock />Horaire</dt><dd className="wrap">
+                      {e.isCoupure
+                        ? <>{e.p1_in?.slice(0, 5)} – {e.p1_out?.slice(0, 5)}<br />{e.p2_in?.slice(0, 5)} – {e.p2_out?.slice(0, 5)}</>
+                        : e.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>}
+                      {(e.isFixed || e.isCoupure) && <small>{e.isCoupure ? "Mode coupure" : "Mode fixe"}</small>}
+                    </dd></div>
+                  </dl>
+
+                  {(cin?.cin_photo_front || cin?.cin_photo_back) && (
+                    <>
+                      <p className="ep-sec">Carte d'identité</p>
+                      <div className="ep-docs">
+                        {cin.cin_photo_front && (
+                          <button type="button" onClick={() => { setCinPhotoToView(cin.cin_photo_front); setShowCinPhotoDialog(true) }}>
+                            <img src={cin.cin_photo_front} alt="Carte d'identité, recto" /><span>Recto</span>
+                          </button>
+                        )}
+                        {cin.cin_photo_back && (
+                          <button type="button" onClick={() => { setCinPhotoToView(cin.cin_photo_back); setShowCinPhotoDialog(true) }}>
+                            <img src={cin.cin_photo_back} alt="Carte d'identité, verso" /><span>Verso</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {loadingCin && <p className="ep-load"><Loader2 className="animate-spin" />Chargement des documents…</p>}
+                </div>
+
+                <div className="ep-foot">
+                  <button type="button" onClick={() => setShowProfileDialog(false)}>Fermer</button>
+                  <button type="button" className="go" onClick={() => { setShowProfileDialog(false); handleEditClick(e) }}><Edit />Modifier la fiche</button>
+                </div>
+              </>
+            )
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <DialogContent className="em-del bg-white border-red-200 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold text-red-600 flex items-center gap-2">
+              <AlertTriangle className="h-6 w-6" />
+              Confirmation de suppression
+            </DialogTitle>
+            <DialogDescription className="text-base text-[#4d665d] pt-2">
+              Attention : Cette action est irréversible.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4 text-[#12332a]">
+            <p>Êtes-vous sûr de vouloir supprimer définitivement l'employé <strong>{selectedEmployee?.name}</strong> ?</p>
+            <p className="mt-2 text-sm text-red-500 font-medium">
+              Cette action supprimera également :
+            </p>
+            <ul className="list-disc pl-5 mt-1 text-sm text-[#4d665d] space-y-1">
+              <li>Les données personnelles et photos</li>
+              <li>L'historique des fiches de paie et avances</li>
+              <li>Les données de présence, retards et absences</li>
+              <li>Les plannings et horaires</li>
+            </ul>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteConfirm(false)}
+              className="border-[#b9cfc4] text-[#12332a]"
+            >
+              Annuler
+            </Button>
+            <Button
+              onClick={handleDeleteUser}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              <Trash2 className="mr-2 h-4 w-4" />
+              Confirmer la suppression
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* CIN View Dialog */}
+      <Dialog open={showCinPhotoDialog} onOpenChange={setShowCinPhotoDialog}>
+        <DialogContent className="bg-transparent border-0 shadow-none max-w-4xl w-full p-0 flex items-center justify-center">
+          <div className="relative bg-white p-2 rounded-lg shadow-2xl">
+            <button
+              onClick={() => setShowCinPhotoDialog(false)}
+              className="absolute -top-4 -right-4 bg-white text-black rounded-full p-2 hover:bg-gray-100 shadow-lg z-50 border border-gray-200"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            {cinPhotoToView && (
+              <img
+                src={cinPhotoToView}
+                alt="CIN Full View"
+                className="max-h-[85vh] max-w-full rounded object-contain"
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+const WH_DAYS = [["lun", "Lundi"], ["mar", "Mardi"], ["mer", "Mercredi"], ["jeu", "Jeudi"], ["ven", "Vendredi"], ["sam", "Samedi"], ["dim", "Dimanche"]] as const
+
+/** The employee's hours of this week, read from the planning. Read-only: the planning is the only place where hours are set. */
+function WeekHours({ userId }: { userId: number | null }) {
+  const [state, setState] = useState<{ loading: boolean; row: any | null; week: string }>({ loading: !!userId, row: null, week: "" })
+  useEffect(() => {
+    if (!userId) { setState({ loading: false, row: null, week: "" }); return }
+    let alive = true
+    setState((s) => ({ ...s, loading: true }))
+    fetch("/api/admin/espace/planning/week", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (alive) setState({ loading: false, week: d?.week || "", row: (d?.rows || []).find((x: any) => Number(x.userId) === userId) || null }) })
+      .catch(() => { if (alive) setState({ loading: false, row: null, week: "" }) })
+    return () => { alive = false }
+  }, [userId])
+  const fr = (d: string) => d ? d.split("-").reverse().slice(0, 2).join("/") : ""
+  return (
+    <div className="wh">
+      <div className="wh-top">
+        <div>
+          <p className="wh-title">Horaires de travail</p>
+          <p className="wh-sub">Les jours et les heures de chaque employé se règlent dans le <b>Planning</b>, semaine par semaine. Les retards et les absences sont calculés à partir de ce planning.</p>
+        </div>
+        <a className="wh-link" href="/planning"><CalendarDays />Ouvrir le planning</a>
+      </div>
+      {!userId ? (
+        <p className="wh-note">Une fois la fiche créée, donnez ses jours de travail à cet employé dans le Planning. Tant qu'il n'a pas de planning, aucun retard ni aucune absence n'est compté.</p>
+      ) : state.loading ? (
+        <p className="wh-note">Lecture du planning…</p>
+      ) : !state.row ? (
+        <p className="wh-note">Le planning de cet employé n'est pas visible avec votre compte.</p>
+      ) : (
+        <>
+          <p className="wh-week">Semaine du {fr(state.week)}</p>
+          <div className="wh-days">
+            {WH_DAYS.map(([key, label]) => {
+              const d = state.row.days?.[key], leave = state.row.leave?.[key]
+              const shift = String(d?.shift || "").trim().toLowerCase()
+              const work = !!shift && shift !== "repos"
+              const night = work && d?.in && d?.out && d.in >= "12:00" && d.out <= d.in
+              const kind = leave && !leave.pending ? "leave" : !shift ? "none" : !work ? "rest" : night ? "night" : "day"
+              return (
+                <div key={key} className={`wh-day wh-${kind}`}>
+                  <span className="wh-name">{label}</span>
+                  <span className="wh-val">
+                    {kind === "leave" ? "Congé" : kind === "none" ? "Non planifié" : kind === "rest" ? "Repos"
+                      : d?.in && d?.out ? `${d.in} – ${d.out}` : d?.shift}
+                  </span>
+                  {(kind === "day" || kind === "night") && <span className="wh-tag">{d?.in && d?.out ? (night ? "Nuit" : "Jour") : "Heures à préciser"}</span>}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+const EM_CSS = `
+.wh{border:1px solid #cfe3d8;border-radius:18px;background:linear-gradient(180deg,#f6fbf8,#fff);padding:18px}
+.wh-top{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.wh-title{font-size:17px;font-weight:800;color:#12332a;margin:0}
+.wh-sub{font-size:13.5px;line-height:1.5;color:#4d665d;margin:4px 0 0;max-width:520px}
+.wh-link{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:12px;font-weight:800;font-size:14px;color:#fff;background:linear-gradient(135deg,#12a86a,#0a6a45);box-shadow:0 6px 16px -8px #0a6a45;white-space:nowrap;text-decoration:none}
+.wh-link svg{width:17px;height:17px;color:#f0d58c}
+.wh-note{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#eaf6ef;color:#12332a;font-size:13.5px;line-height:1.5}
+.wh-week{margin:16px 0 8px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#b08a2e}
+.wh-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wh-day{border-radius:14px;padding:10px 8px;text-align:center;border:1px solid #e3efe8;background:#fff;display:flex;flex-direction:column;gap:4px;align-items:center;min-width:0}
+.wh-name{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#6b8278}
+.wh-val{font-size:13.5px;font-weight:800;color:#12332a;line-height:1.25}
+.wh-tag{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px}
+.wh-day.wh-day .wh-tag{background:#fff3d6;color:#8a6410}
+.wh-day.wh-night{background:#12233f;border-color:#12233f}.wh-night .wh-name{color:#a9b8d6}.wh-night .wh-val{color:#fff}.wh-day.wh-night .wh-tag{background:#2b3f66;color:#dfe8fb}
+.wh-day.wh-day:not(.wh-night):not(.wh-rest):not(.wh-none):not(.wh-leave){background:#fff8e6;border-color:#f0dca6}
+.wh-rest{background:#f3f5f4}.wh-rest .wh-val{color:#7b8a84;font-weight:700}
+.wh-none{border-style:dashed}.wh-none .wh-val{color:#9aa8a2;font-weight:600;font-size:12.5px}
+.wh-leave{background:#e2f6f3;border-color:#b5e3dc}.wh-leave .wh-val{color:#0f6f66}
+.wh-val{white-space:nowrap}
+@media (max-width:719px){.wh-days{grid-template-columns:1fr}.wh-day{flex-direction:row;justify-content:flex-start;gap:10px;text-align:left;padding:11px 14px}.wh-name{width:92px;flex:none}.wh-tag{margin-left:auto}.wh-link{width:100%;justify-content:center}}
+
+.em{padding:26px 16px 60px;max-width:1680px;margin:0 auto;color:#12332a}
+.em-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 20px;margin-bottom:18px}
+.em-sub{margin:4px 0 0;font-size:14.5px;color:#4d665d}
+.em-acts{display:flex;align-items:center;gap:10px}
+.em-add{display:inline-flex;align-items:center;gap:9px;height:48px;padding:0 20px;border-radius:15px;border:1px solid #0a6a45;background:linear-gradient(155deg,#12a86a,#0a6a45);color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 14px 26px -14px rgba(10,106,69,.95),inset 0 1px 0 rgba(255,255,255,.22);transition:filter .12s,transform .12s;white-space:nowrap}
+.em-add:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.em-add svg{width:18px;height:18px}
+.em-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:16px;border-radius:26px;color:#fff;background:linear-gradient(150deg,#04261a 0%,#0b5a3c 62%,#0f7a50 100%);box-shadow:0 26px 50px -30px rgba(5,42,28,.8)}
+.em-hero:before{content:"";position:absolute;inset:-60% -8% auto auto;width:440px;height:440px;border-radius:50%;background:radial-gradient(closest-side,rgba(233,200,119,.38),transparent);filter:blur(8px);pointer-events:none}
+.em-kpi{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.15);min-width:0}
+.em-kpi.big{grid-column:1/-1;background:none;border-color:transparent;padding:6px 8px}
+.em-kpi>span{flex:none;width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);color:#e9c877}
+.em-kpi.big>span{width:52px;height:52px;border-radius:17px;background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+.em-kpi>span svg{width:19px;height:19px}.em-kpi.big>span svg{width:25px;height:25px}
+.em-kpi>span.live i{width:11px;height:11px;border-radius:50%;background:#3ff0a0;box-shadow:0 0 0 5px rgba(63,240,160,.22);animation:emPulse 1.8s ease-in-out infinite}
+.em-kpi>div{min-width:0}
+.em-kpi b{display:block;font-size:22px;font-weight:800;line-height:1.05}
+.em-kpi.big b{font-size:38px;letter-spacing:-.02em}
+.em-kpi small{display:block;font-size:12px;font-weight:600;color:rgba(255,255,255,.72);margin-top:2px;line-height:1.2}
+.em-kpi.big small{font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#e9c877}
+.em-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 18px}
+.em-search{flex:1 1 100%;display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:15px;border:1px solid #cfe3d8;background:#fff;box-shadow:0 10px 24px -20px rgba(5,42,28,.5);transition:border-color .15s,box-shadow .15s}
+.em-search:focus-within{border-color:#12a86a;box-shadow:0 0 0 3px rgba(18,168,106,.18)}
+.em-search>svg{flex:none;width:18px;height:18px;color:#0a6a45}
+.em-search input{flex:1;min-width:0;height:100%;border:0!important;background:none;outline:none;box-shadow:none!important;font:inherit;font-size:15px;color:#12332a}
+.em-search input::placeholder{color:#8fa39a}
+.em-search button{flex:none;width:28px;height:28px;border:0;border-radius:9px;background:#eaf6ef;color:#0a6a45;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.em-search button svg{width:15px;height:15px}
+.em-sel{flex:1 1 150px;height:48px;padding:0 14px;border-radius:15px;border:1px solid #cfe3d8;background:#fff;font-size:14.5px;font-weight:700;color:#12332a;box-shadow:0 10px 24px -20px rgba(5,42,28,.5)}
+.em-count{flex:1 1 auto;font-size:13px;color:#4d665d;text-align:right}
+.em-count b{color:#0a6a45;font-size:15px}
+.em-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.em-grid[hidden]{display:none}
+.em-card{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid #cfe3d8;border-radius:24px;overflow:hidden;box-shadow:0 1px 2px rgba(5,42,28,.04),0 20px 44px -34px rgba(5,42,28,.55);transition:transform .2s,box-shadow .2s,border-color .2s}
+.em-card:hover{transform:translateY(-3px);border-color:#9fd5b9;box-shadow:0 1px 2px rgba(5,42,28,.04),0 30px 56px -32px rgba(5,42,28,.65)}
+.em-band{position:relative;height:74px;padding:12px 14px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;background:linear-gradient(140deg,#04261a,#0b5a3c 70%,#0f7a50);overflow:hidden}
+.em-band:before{content:"";position:absolute;inset:-120% -10% auto auto;width:240px;height:240px;border-radius:50%;background:radial-gradient(closest-side,rgba(233,200,119,.42),transparent);pointer-events:none}
+.em-band:after{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:22px 22px;pointer-events:none}
+.em-band>*{position:relative;z-index:1}
+.em-band>span:first-child{background:rgba(255,255,255,.14)!important;border-color:rgba(233,200,119,.6)!important;color:#f3dc9c!important;font-weight:800!important;font-size:11px!important;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px!important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.em-access{display:flex;align-items:center;gap:8px;padding:4px 5px 4px 11px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.em-access>span{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#fff}
+.em-access [data-slot="switch"][data-state="checked"]{background:linear-gradient(155deg,#3ff0a0,#12a86a)!important}
+.em-access [data-slot="switch"][data-state="unchecked"]{background:rgba(255,255,255,.3)!important}
+.em-id{display:flex;align-items:flex-start;gap:13px;padding:0 18px;margin-top:-34px;position:relative;z-index:2}
+.em-ava{position:relative;flex:none;width:76px;height:76px;border-radius:24px;background:linear-gradient(145deg,#12a86a,#0a5c3d);border:4px solid #fff;box-shadow:0 0 0 1.5px #e9c877,0 14px 24px -14px rgba(5,42,28,.8);display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;font-weight:800}
+.em-ava img{width:100%;height:100%;object-fit:cover;border-radius:20px}
+.em-ava i{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;background:#22d98f;border:3px solid #fff;box-shadow:0 0 0 3px rgba(34,217,143,.25)}
+.em-name{min-width:0;flex:1;margin-top:44px}
+.em-name h3{margin:0;font-size:18px;font-weight:800;line-height:1.2;color:#12332a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-name p{margin:5px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.em-team{display:inline-block;max-width:100%;padding:3px 10px;border-radius:999px;background:#eaf6ef;border:1px solid #cfe3d8;color:#0a6a45;font-size:12px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-in{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:#d9f5e6;color:#0a6a45;font-size:11.5px;font-weight:800}
+.em-in:before{content:"";width:7px;height:7px;border-radius:50%;background:#12a86a}
+.em-info{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:16px 18px 0;border:1px solid #dcebe3;border-radius:18px;overflow:hidden;background:#dcebe3;align-content:start}
+.em-info>div{background:#fbfdfc;padding:10px 13px;min-width:0}
+.em-info>div.wide{grid-column:1/-1}
+.em-info dt{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#7a8f86}
+.em-info dt svg{width:13px;height:13px;color:#b08a2e;flex:none}
+.em-info dd{margin:4px 0 0;font-size:14.5px;font-weight:700;color:#12332a;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-info dd.wrap{white-space:normal}
+.em-info dd a{color:inherit;text-decoration:none}.em-info dd a:hover{color:#0a6a45;text-decoration:underline}
+.em-info dd em{font-style:normal;font-weight:600;color:#a9b8b1}
+.em-info dd small{display:block;font-size:11px;font-weight:700;color:#7a8f86;margin-top:1px}
+.em-hide{letter-spacing:.18em;color:#a9b8b1}
+.em-ok{display:inline-flex;align-items:center;gap:6px;color:#0a6a45}
+.em-ok:before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#12a86a;box-shadow:0 0 0 3px rgba(18,168,106,.18)}
+.em-foot{display:flex;gap:10px;padding:16px 18px 18px}
+.em-foot button{flex:1;height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:13px;border:1px solid #cfe3d8;background:#fff;color:#12332a;font:inherit;font-size:14.5px;font-weight:800;cursor:pointer;transition:border-color .12s,filter .12s,transform .12s}
+.em-foot button:hover:not(:disabled){border-color:#12a86a;transform:translateY(-1px)}
+.em-foot button:disabled{opacity:.45;cursor:not-allowed}
+.em-foot button.go{border-color:#0a6a45;color:#fff;background:linear-gradient(155deg,#12a86a,#0a6a45);box-shadow:0 12px 22px -14px rgba(10,106,69,.95),inset 0 1px 0 rgba(255,255,255,.22)}
+.em-foot button.go:hover{filter:brightness(1.07)}
+.em-foot svg{width:16px;height:16px}
+.em-card.off .em-band{background:linear-gradient(140deg,#3b4743,#5d6b66)}
+.em-card.off .em-band:before{display:none}
+.em-card.off .em-ava{background:linear-gradient(145deg,#8c9a95,#5d6b66);box-shadow:0 0 0 1.5px #cfd8d4,0 14px 24px -14px rgba(0,0,0,.5)}
+.em-card.off .em-ava img{filter:grayscale(1)}
+.em-card.off .em-name h3{color:#7a8f86;text-decoration:line-through}
+.em-card.off .em-info{opacity:.6}
+.em-empty{text-align:center;padding:56px 20px;border:2px dashed #cfe3d8;border-radius:24px;background:#fff}
+.em-empty span{width:64px;height:64px;margin:0 auto 14px;border-radius:21px;display:flex;align-items:center;justify-content:center;background:#eaf6ef;color:#0a6a45}
+.em-empty span svg{width:28px;height:28px}
+.em-empty h3{margin:0;font-size:20px;font-weight:800}
+.em-empty p{margin:6px 0 0;font-size:14.5px;color:#4d665d}
+.em-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 -2px 6px;scrollbar-width:none}
+.em-chips::-webkit-scrollbar{display:none}
+.em-chips button{flex:none;display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;border:1px solid #cfe3d8;background:#fff;color:#12332a;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;transition:border-color .12s,background .12s,transform .12s;white-space:nowrap}
+.em-chips button:hover{border-color:#12a86a;transform:translateY(-1px)}
+.em-chips button b{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#eaf6ef;color:#0a6a45;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.em-chips button.on{border-color:#0a4a32;background:linear-gradient(135deg,#0a4a32,#0f7a50);color:#fff;box-shadow:0 12px 22px -14px rgba(10,74,50,.95),inset 0 1px 0 rgba(255,255,255,.16)}
+.em-chips button.on b{background:#e9c877;color:#3d2f05}
+.em-view{display:inline-flex;padding:4px;border-radius:14px;background:#e6f3ec;border:1px solid #cfe3d8}
+.em-view button{width:40px;height:38px;border:0;border-radius:10px;background:none;color:#4d665d;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.em-view button svg{width:18px;height:18px}
+.em-view button.on{background:linear-gradient(155deg,#0f7a50,#052a1c);color:#e9c877;box-shadow:0 8px 16px -10px rgba(5,42,28,.9)}
+.em-list{background:#fff;border:1px solid #cfe3d8;border-radius:24px;overflow:hidden;box-shadow:0 1px 2px rgba(5,42,28,.04),0 20px 44px -34px rgba(5,42,28,.55)}
+.em-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 14px;border-top:1px solid #e3efe8;font-size:14px;font-weight:700;color:#12332a;transition:background .12s}
+.em-row:first-child{border-top:0}
+.em-row:not(.em-rhead):hover{background:#f3faf6}
+.em-rhead{display:none}
+.em-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-row>span[data-l]{display:none}
+.em-row em{font-style:normal;color:#b3c2bb;font-weight:600}
+.em-row a{color:inherit;text-decoration:none}.em-row a:hover{color:#0a6a45;text-decoration:underline}
+.em-row .who{display:flex;align-items:center;gap:12px;overflow:visible}
+.em-row .nm{min-width:0;display:flex;flex-direction:column}
+.em-row .nm b{font-size:15px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-row .nm small{font-size:12px;font-weight:700;color:#0a6a45}
+.em-row .acc{display:none}
+.em-row .btns{display:flex;gap:6px;overflow:visible}
+.em-row .btns button{width:38px;height:38px;border-radius:12px;border:1px solid #cfe3d8;background:#fff;color:#12332a;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .12s,transform .12s}
+.em-row .btns button:hover:not(:disabled){border-color:#12a86a;transform:translateY(-1px)}
+.em-row .btns button:disabled{opacity:.4;cursor:not-allowed}
+.em-row .btns button.go{border-color:#0a6a45;color:#fff;background:linear-gradient(155deg,#12a86a,#0a6a45)}
+.em-row .btns svg{width:16px;height:16px}
+.em-row.off .nm b{text-decoration:line-through;color:#7a8f86}
+.em-row.off .em-ava{background:linear-gradient(145deg,#8c9a95,#5d6b66)}
+.em-ava.sm{width:44px;height:44px;border-radius:15px;border-width:2px;font-size:18px;box-shadow:0 0 0 1.5px #e9c877}
+.em-ava.sm img{border-radius:12px}.em-ava.sm i{width:13px;height:13px;border-width:2px}
+.em-row [data-slot="switch"][data-state="checked"]{background:linear-gradient(155deg,#12a86a,#0a6a45)!important}
+@media (min-width:900px){
+.em-row{grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1fr) 70px 90px;padding:11px 18px}
+.em-row>span[data-l]{display:block}.em-row .acc{display:flex}
+.em-rhead{display:grid;background:linear-gradient(180deg,#f3fbf6,#eaf6ef);font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#0a6a45;padding-top:13px;padding-bottom:13px}
+}
+
+/* ── Profile window and add / edit form (rendered outside .em, in the dialog layer) ── */
+.em-prof,.em-form,.em-del{border-radius:28px!important;border:1px solid #cfe3d8!important;box-shadow:0 40px 90px -30px rgba(5,42,28,.75)!important;color:#12332a}
+.em-prof{max-width:min(640px,95vw)!important;max-height:92dvh!important}
+.em-form{max-width:min(820px,95vw)!important;max-height:92dvh!important}
+.ep-head,.ef-head{position:relative;overflow:hidden;color:#fff;background:linear-gradient(150deg,#04261a 0%,#0b5a3c 62%,#0f7a50 100%)}
+.ep-head:before,.ef-head:before{content:"";position:absolute;inset:-70% -12% auto auto;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(233,200,119,.42),transparent);filter:blur(6px);pointer-events:none}
+.ep-head:after,.ef-head:after{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:26px 26px;-webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.8),transparent);mask-image:linear-gradient(180deg,rgba(0,0,0,.8),transparent);pointer-events:none}
+.ep-head>*,.ef-head>*{position:relative;z-index:1}
+.ep-head{padding:22px 24px 20px}
+.ep-head.off{background:linear-gradient(150deg,#2b3532,#55625d)}.ep-head.off:before{display:none}
+.ep-x{position:absolute!important;top:16px;right:16px;z-index:3!important;width:38px;height:38px;border-radius:13px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s}
+.ep-x:hover{background:rgba(255,255,255,.28)}.ep-x svg{width:18px;height:18px}
+.ep-eye{margin:0;font-size:11px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:#e9c877}
+.ep-who{display:flex;align-items:center;gap:16px;margin-top:16px}
+.ep-ava{position:relative;flex:none;width:92px;height:92px;border-radius:28px;background:linear-gradient(145deg,#12a86a,#0a5c3d);border:4px solid #fff;box-shadow:0 0 0 2px #e9c877,0 18px 30px -16px rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:#fff}
+.ep-ava img{width:100%;height:100%;object-fit:cover;border-radius:24px}
+.ep-ava i{position:absolute;right:-3px;bottom:-3px;width:20px;height:20px;border-radius:50%;background:#22d98f;border:3px solid #fff}
+.ep-name{min-width:0;flex:1}
+.ep-name h2{margin:0;font-size:26px;font-weight:800;line-height:1.15;letter-spacing:-.01em;color:#fff;overflow-wrap:anywhere}
+.ep-name p{margin:10px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ep-chip,.ep-name p>span{display:inline-flex;align-items:center;gap:6px;padding:4px 11px!important;border-radius:999px!important;background:rgba(255,255,255,.14)!important;border:1px solid rgba(255,255,255,.22)!important;color:#fff!important;font-size:12px!important;font-weight:800!important}
+.ep-chip.in{background:rgba(63,240,160,.2)!important;border-color:rgba(63,240,160,.5)!important;color:#b9ffdf!important}
+.ep-chip.in:before{content:"";width:7px;height:7px;border-radius:50%;background:#3ff0a0}
+.ep-chip.out{color:rgba(255,255,255,.75)!important}
+.ep-chip.lock{background:rgba(239,91,77,.3)!important;border-color:rgba(239,91,77,.6)!important}
+.ep-quick{display:flex;gap:8px;margin-top:16px}
+.ep-quick:empty{display:none}
+.ep-quick a{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 15px;border-radius:13px;background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05;font-size:13.5px;font-weight:800;text-decoration:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.4);transition:filter .12s,transform .12s}
+.ep-quick a+a{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.24);color:#fff;box-shadow:none}
+.ep-quick a:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.ep-quick svg{width:15px;height:15px}
+.ep-body{padding:6px 24px 4px}
+.ep-sec{margin:18px 0 9px;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:#b08a2e;display:flex;align-items:center;gap:10px}
+.ep-sec:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#e6d7ab,transparent)}
+.ep-info{margin:0!important}
+.ep-info dd{font-size:15.5px}
+.ep-docs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ep-docs button{position:relative;padding:0;border:1px solid #cfe3d8;border-radius:16px;overflow:hidden;background:#f4f8f5;cursor:zoom-in;aspect-ratio:16/10;transition:transform .15s,box-shadow .15s}
+.ep-docs button:hover{transform:translateY(-2px);box-shadow:0 16px 28px -18px rgba(5,42,28,.7)}
+.ep-docs img{width:100%;height:100%;object-fit:cover;display:block}
+.ep-docs span{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:999px;background:rgba(5,42,28,.78);color:#e9c877;font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.ep-load{display:flex;align-items:center;justify-content:center;gap:8px;margin:14px 0 0;font-size:13.5px;color:#0a6a45}
+.ep-load svg{width:17px;height:17px}
+.ep-foot{display:flex;gap:10px;padding:20px 24px 24px}
+.ep-foot button{flex:1;height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;border:1px solid #cfe3d8;background:#fff;color:#12332a;font:inherit;font-size:15px;font-weight:800;cursor:pointer;transition:border-color .12s,filter .12s,transform .12s}
+.ep-foot button:hover{border-color:#12a86a;transform:translateY(-1px)}
+.ep-foot button.go{flex:1.4;border-color:#0a6a45;color:#fff;background:linear-gradient(155deg,#12a86a,#0a6a45);box-shadow:0 12px 22px -14px rgba(10,106,69,.95),inset 0 1px 0 rgba(255,255,255,.22)}
+.ep-foot button.go:hover{filter:brightness(1.07)}
+.ep-foot svg{width:16px;height:16px}
+.ef-head{display:flex!important;flex-direction:row!important;align-items:center;gap:14px;padding:20px 64px 20px 24px!important;text-align:left!important}
+.ef-ico{flex:none;width:50px;height:50px;border-radius:17px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+.ef-ico svg{width:23px;height:23px}
+.ef-title{margin:2px 0 0!important;font-size:24px!important;font-weight:800!important;line-height:1.2!important;color:#fff!important;letter-spacing:-.01em}
+.em-form label[class*="font-medium"]{font-size:13.5px!important;font-weight:700!important;color:#12332a!important}
+.em-form :is(label,p)[class*="uppercase"]{font-size:11px!important;font-weight:800!important;letter-spacing:.18em!important;color:#b08a2e!important}
+.em-form label[class*="uppercase"]{display:flex;align-items:center;gap:10px}
+.em-form label[class*="uppercase"]:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#e6d7ab,transparent)}
+.em-form :is([data-slot="input"],[data-slot="select-trigger"],button[role="combobox"]:not(.ns-btn)){height:48px!important;border-radius:14px!important;border:1px solid #cfe3d8!important;background:#fbfdfc!important;font-size:15px!important;box-shadow:none!important}
+.em-form :is([data-slot="input"],[data-slot="select-trigger"]):focus-visible{border-color:#12a86a!important;background:#fff!important;box-shadow:0 0 0 3px rgba(18,168,106,.18)!important}
+.em-form div[class*="rounded-full"][class*="h-28"]{border-radius:32px!important;border:4px solid #fff!important;box-shadow:0 0 0 2px #e9c877,0 18px 30px -18px rgba(5,42,28,.6)!important;background:linear-gradient(145deg,#eaf6ef,#d3efe0)!important}
+.em-form button[aria-label][class*="rounded-full"]{background:linear-gradient(145deg,#12a86a,#0a5c3d)!important;box-shadow:0 10px 18px -10px rgba(10,92,61,.9)!important}
+.em-form [data-slot="dialog-footer"]{background:#f6fbf8!important;border-top:1px solid #e3efe8!important;padding:16px 24px 20px!important;position:sticky;bottom:0;z-index:5}
+.em-form,.em-prof{padding:0!important}
+@media (max-width:639px){
+.em-form [data-slot="dialog-footer"]{padding:10px 12px 12px!important}
+.em-form .ef-bar{flex-direction:row!important;gap:8px!important;align-items:center}
+.em-form .ef-acts{flex-direction:row!important;gap:8px!important;flex:1;min-width:0}
+.em-form .ef-acts>*{flex:1;width:auto!important;min-width:0!important;padding:0 10px!important}
+.em-form .ef-del{width:46px!important;flex:none;padding:0!important;background:#fdecec!important}
+.em-form .ef-del svg{margin:0!important}
+.em-form .ef-del-t{display:none}
+}
+.em-form [data-slot="dialog-footer"] [data-slot="button"]{height:46px!important;border-radius:14px!important;font-weight:800!important;font-size:15px!important}
+.em-form [data-slot="select-trigger"]{width:100%!important}
+.em-form button[class~="bg-[#1f6f54]"]{background-image:linear-gradient(155deg,#12a86a,#0a6a45)!important;border-color:#0a6a45!important}
+.em-del [data-slot="dialog-title"]{font-size:20px!important}
+@media (max-width:640px){
+.ep-head{padding:20px 18px 18px}.ep-who{gap:13px}.ep-ava{width:74px;height:74px;border-radius:23px;font-size:30px}.ep-ava img{border-radius:19px}
+.ep-name h2{font-size:21px}.ep-body{padding:2px 18px 4px}.ep-foot{padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+.ef-head{padding:18px 60px 18px 18px!important}.ef-title{font-size:20px!important}.ef-ico{width:44px;height:44px;border-radius:15px}
+}
+@keyframes emPulse{0%,100%{box-shadow:0 0 0 4px rgba(63,240,160,.25)}50%{box-shadow:0 0 0 9px rgba(63,240,160,.05)}}
+@media (min-width:640px){
+.em{padding:30px 28px 70px}
+.em-hero{grid-template-columns:repeat(4,minmax(0,1fr));padding:18px}
+.em-search{flex:1 1 280px}.em-sel{flex:0 0 auto;min-width:190px}.em-count{flex:0 0 auto;margin-left:auto}
+.em-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+}
+@media (min-width:1024px){
+.em{padding:34px 40px 80px}
+.em-hero{grid-template-columns:minmax(0,1.25fr) repeat(4,minmax(0,1fr));align-items:center;padding:20px 22px;gap:12px}
+.em-kpi.big{grid-column:auto}
+}
+@media (min-width:1280px){.em-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
+@media (min-width:1800px){.em-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.em-kpi>span.live i{animation:none}.em-card{transition:none}}
+`

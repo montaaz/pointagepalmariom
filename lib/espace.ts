@@ -1,0 +1,527 @@
+/**
+ * ESPACE EMPLOYÉ — server side.
+ *
+ * Employee accounts (identifiant + mot de passe, Face ID), sessions, leave
+ * requests. Everything here is checked on the server: the employee's identity
+ * always comes from the signed-in session, never from a value sent by the page.
+ *
+ * Passwords are stored hashed (scrypt). Face ID stores a 128-number signature
+ * computed by the face service (face-service/), never the photo.
+ */
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
+import { cookies } from "next/headers"
+import createPool from "./db"
+
+const pool = createPool()
+export const db = () => pool
+
+export const EMP_COOKIE = "pe_session"
+export const DEVICE_COOKIE = "pe_device"
+export const ADMIN_COOKIE = "pa_session"
+const SESSION_HOURS = 12
+const DEVICE_DAYS = 365
+const MAX_FAILS = 5
+const LOCK_MINUTES = 15
+
+export const LEAVE_TYPES = ["Congé annuel", "Congé maladie", "Congé exceptionnel", "Congé sans solde"] as const
+export const DEFAULT_LEAVE_DAYS_KEY = "conge_jours_par_an"
+
+// ------------------------------------------------------------------ schema
+let initPromise: Promise<void> | null = null
+export const ensureEspaceTables = () => {
+  if (initPromise) return initPromise
+  initPromise = (async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.app_settings (
+        key VARCHAR(100) PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS public.employee_accounts (
+        user_id       INTEGER PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+        login         VARCHAR(120) NOT NULL,
+        password_hash TEXT NOT NULL,
+        must_change   BOOLEAN NOT NULL DEFAULT TRUE,
+        face_vec      REAL[],
+        face_at       TIMESTAMP,
+        failed        INTEGER NOT NULL DEFAULT 0,
+        locked_until  TIMESTAMP,
+        last_login    TIMESTAMP,
+        created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_accounts_login ON public.employee_accounts (LOWER(login));
+      CREATE TABLE IF NOT EXISTS public.employee_sessions (
+        id         SERIAL PRIMARY KEY,
+        token_hash CHAR(64) NOT NULL UNIQUE,
+        user_id    INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        kind       VARCHAR(10) NOT NULL DEFAULT 'session',
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_employee_sessions_user ON public.employee_sessions (user_id);
+      CREATE TABLE IF NOT EXISTS public.admin_sessions (
+        id         SERIAL PRIMARY KEY,
+        token_hash CHAR(64) NOT NULL UNIQUE,
+        username   VARCHAR(255) NOT NULL,
+        role       VARCHAR(50) NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS public.leave_requests (
+        id            SERIAL PRIMARY KEY,
+        user_id       INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        type          VARCHAR(40) NOT NULL,
+        start_date    DATE NOT NULL,
+        end_date      DATE NOT NULL,
+        days          NUMERIC(5,1) NOT NULL,
+        reason        TEXT,
+        status        VARCHAR(20) NOT NULL DEFAULT 'En attente',
+        paid          BOOLEAN,
+        decided_by    VARCHAR(255),
+        decided_at    TIMESTAMP,
+        decision_note TEXT,
+        absent_ids    INTEGER[] NOT NULL DEFAULT '{}',
+        created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        CHECK (end_date >= start_date)
+      );
+      CREATE INDEX IF NOT EXISTS idx_leave_requests_user ON public.leave_requests (user_id, start_date DESC);
+      CREATE INDEX IF NOT EXISTS idx_leave_requests_status ON public.leave_requests (status, created_at DESC);
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS conge_jours INTEGER;
+      ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate TEXT;
+      ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate_name VARCHAR(160);
+      ALTER TABLE public.logins ADD COLUMN IF NOT EXISTS departments TEXT[];
+      CREATE TABLE IF NOT EXISTS public.planning_changes (
+        id          SERIAL PRIMARY KEY,
+        source      VARCHAR(20) NOT NULL DEFAULT 'excel',
+        label       VARCHAR(200),
+        rows        JSONB NOT NULL,
+        status      VARCHAR(20) NOT NULL DEFAULT 'En attente',
+        created_by  VARCHAR(255) NOT NULL,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        decided_by  VARCHAR(255),
+        decided_at  TIMESTAMP,
+        note        TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_planning_changes_status ON public.planning_changes (status, created_at DESC);
+      ALTER TABLE public.planning_changes ADD COLUMN IF NOT EXISTS week_start DATE;
+      ALTER TABLE public.planning_changes ADD COLUMN IF NOT EXISTS applied_at TIMESTAMP;
+    `)
+    // Admin / manager passwords used to be stored in clear text: hash every one that still is.
+    const clear = await pool.query(`SELECT id, password FROM public.logins WHERE password NOT LIKE 'scrypt$%'`)
+    for (const row of clear.rows) {
+      await pool.query(`UPDATE public.logins SET password = $2 WHERE id = $1 AND password = $3`, [row.id, hashPassword(row.password), row.password])
+    }
+  })().catch((e) => { initPromise = null; throw e })
+  return initPromise
+}
+
+// --------------------------------------------------------------- passwords
+export const hashPassword = (password: string) => {
+  const salt = randomBytes(16)
+  const hash = scryptSync(password, salt, 64)
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`
+}
+export const verifyPassword = (password: string, stored: string) => {
+  const [algo, saltHex, hashHex] = (stored || "").split("$")
+  if (algo !== "scrypt" || !saltHex || !hashHex) return false
+  const expected = Buffer.from(hashHex, "hex")
+  const got = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length)
+  return timingSafeEqual(got, expected)
+}
+/** Readable temporary password, without look-alike characters. */
+export const tempPassword = () => {
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+  const b = randomBytes(10)
+  return Array.from(b, (x) => abc[x % abc.length]).join("")
+}
+export const passwordProblem = (p: string) =>
+  typeof p !== "string" || p.length < 8 ? "Le mot de passe doit contenir au moins 8 caractères."
+    : p.length > 200 ? "Mot de passe trop long."
+      : !/[0-9]/.test(p) || !/[A-Za-zÀ-ÿ]/.test(p) ? "Le mot de passe doit contenir des lettres et des chiffres."
+        : null
+
+// ---------------------------------------------------------------- sessions
+const sha = (s: string) => createHash("sha256").update(s).digest("hex")
+const secure = process.env.NODE_ENV === "production" && process.env.ESPACE_INSECURE_COOKIES !== "1"
+const cookieOpts = (maxAgeSeconds: number) => ({
+  httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge: maxAgeSeconds,
+})
+
+export async function openEmployeeSession(userId: number, trustDevice: boolean) {
+  const jar = await cookies()
+  const token = randomBytes(32).toString("hex")
+  await pool.query(
+    `INSERT INTO public.employee_sessions (token_hash, user_id, kind, expires_at) VALUES ($1, $2, 'session', NOW() + ($3 || ' hours')::interval)`,
+    [sha(token), userId, String(SESSION_HOURS)])
+  jar.set(EMP_COOKIE, token, cookieOpts(SESSION_HOURS * 3600))
+  if (trustDevice) {
+    const dev = randomBytes(32).toString("hex")
+    await pool.query(
+      `INSERT INTO public.employee_sessions (token_hash, user_id, kind, expires_at) VALUES ($1, $2, 'device', NOW() + ($3 || ' days')::interval)`,
+      [sha(dev), userId, String(DEVICE_DAYS)])
+    jar.set(DEVICE_COOKIE, dev, cookieOpts(DEVICE_DAYS * 86400))
+  }
+  await pool.query(`UPDATE public.employee_accounts SET last_login = NOW(), failed = 0, locked_until = NULL WHERE user_id = $1`, [userId])
+  pool.query(`DELETE FROM public.employee_sessions WHERE expires_at < NOW()`).catch(() => { })
+}
+
+async function userFromCookie(name: string, kind: "session" | "device") {
+  const jar = await cookies()
+  const token = jar.get(name)?.value
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null
+  await ensureEspaceTables()
+  const res = await pool.query(
+    `SELECT u.id, u.username, u."département" AS departement, u.role, u.is_blocked, u.conge_jours,
+            a.login, a.must_change, (a.face_vec IS NOT NULL) AS has_face, a.face_vec, a.password_hash,
+            a.failed, a.locked_until
+       FROM public.employee_sessions s
+       JOIN public.users u ON u.id = s.user_id
+       JOIN public.employee_accounts a ON a.user_id = u.id
+      WHERE s.token_hash = $1 AND s.kind = $2 AND s.expires_at > NOW()`,
+    [sha(token), kind])
+  const row = res.rows[0]
+  if (!row || row.is_blocked) return null
+  return row
+}
+/** The signed-in employee, or null. */
+export const currentEmployee = () => userFromCookie(EMP_COOKIE, "session")
+/** The employee this phone was trusted for (set after a password sign-in), or null. */
+export const deviceEmployee = () => userFromCookie(DEVICE_COOKIE, "device")
+
+export async function closeEmployeeSession(forgetDevice: boolean) {
+  const jar = await cookies()
+  for (const name of forgetDevice ? [EMP_COOKIE, DEVICE_COOKIE] : [EMP_COOKIE]) {
+    const token = jar.get(name)?.value
+    if (token) await pool.query(`DELETE FROM public.employee_sessions WHERE token_hash = $1`, [sha(token)])
+    jar.delete(name)
+  }
+}
+
+/** Counts a failed attempt; locks the account for a while after too many. */
+export async function registerFailure(userId: number) {
+  await pool.query(
+    `UPDATE public.employee_accounts
+        SET failed = failed + 1,
+            locked_until = CASE WHEN failed + 1 >= $2 THEN NOW() + ($3 || ' minutes')::interval ELSE locked_until END
+      WHERE user_id = $1`, [userId, MAX_FAILS, String(LOCK_MINUTES)])
+}
+export const isLocked = (row: any) => row?.locked_until && new Date(row.locked_until) > new Date()
+
+// ------------------------------------------------------------------- admin
+export async function openAdminSession(username: string, role: string) {
+  await ensureEspaceTables()
+  const jar = await cookies()
+  const token = randomBytes(32).toString("hex")
+  await pool.query(
+    `INSERT INTO public.admin_sessions (token_hash, username, role, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '12 hours')`,
+    [sha(token), username, role])
+  jar.set(ADMIN_COOKIE, token, cookieOpts(12 * 3600))
+  pool.query(`DELETE FROM public.admin_sessions WHERE expires_at < NOW()`).catch(() => { })
+}
+export async function closeAdminSession() {
+  const jar = await cookies()
+  const token = jar.get(ADMIN_COOKIE)?.value
+  if (token) await pool.query(`DELETE FROM public.admin_sessions WHERE token_hash = $1`, [sha(token)]).catch(() => { })
+  jar.delete(ADMIN_COOKIE)
+}
+// Sign-in attempts per account and per address (kept in memory; reset on restart).
+const attempts = new Map<string, { n: number; until: number }>()
+const WINDOW_MS = 15 * 60 * 1000
+/** true when this key (account or address) has failed too often and must wait. */
+export const throttled = (key: string) => {
+  const a = attempts.get(key)
+  if (!a) return false
+  if (a.until < Date.now()) { attempts.delete(key); return false }
+  // 8 wrong passwords on one account, or 30 from one address (several people may share it).
+  return a.n >= (key.startsWith("a:") ? 30 : 8)
+}
+const noteFailure = (key: string) => {
+  const a = attempts.get(key)
+  if (!a || a.until < Date.now()) attempts.set(key, { n: 1, until: Date.now() + WINDOW_MS })
+  else a.n += 1
+  if (attempts.size > 5000) for (const [k, v] of attempts) if (v.until < Date.now()) attempts.delete(k)
+}
+export const clientAddress = (req: Request) =>
+  (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "local"
+
+/**
+ * Checks an admin / manager sign-in against the logins table (hashed passwords).
+ * Returns the account, "blocked", "wait" (too many failures) or null.
+ */
+export async function verifyLogin(username: string, password: string, address: string) {
+  await ensureEspaceTables()
+  const u = String(username || "").slice(0, 255), p = String(password || "").slice(0, 200)
+  const keys = [`u:${u.toLowerCase()}`, `a:${address}`]
+  if (keys.some(throttled)) return "wait" as const
+  const res = await pool.query(`SELECT * FROM public.logins WHERE username = $1`, [u])
+  const row = res.rows[0]
+  if (!row || !u || !p) { hashPassword(p || "x"); keys.forEach(noteFailure); return null }
+  if (!verifyPassword(p, row.password)) { keys.forEach(noteFailure); return null }
+  if ((row.full_name || "").toLowerCase() === "block") return "blocked" as const
+  attempts.delete(keys[0])
+  return row
+}
+
+/** Any signed-in account of the logins table (admin, manager or user), not blocked; or null. */
+export async function currentStaff(): Promise<{ id: number; username: string; role: string } | null> {
+  const jar = await cookies()
+  const token = jar.get(ADMIN_COOKIE)?.value
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null
+  await ensureEspaceTables()
+  const res = await pool.query(
+    `SELECT l.id, l.username, l.role, l.full_name FROM public.admin_sessions s
+       JOIN public.logins l ON l.username = s.username
+      WHERE s.token_hash = $1 AND s.expires_at > NOW()`, [sha(token)])
+  const row = res.rows[0]
+  if (!row || (row.full_name || "").toLowerCase() === "block") return null
+  return { id: row.id, username: row.username, role: row.role }
+}
+/** Signs every device of this account out (after a password change, a block or a deletion). */
+export const closeSessionsOf = (username: string) =>
+  pool.query(`DELETE FROM public.admin_sessions WHERE username = $1`, [username])
+
+/** The signed-in admin / manager (from the logins table), or null. */
+export async function currentAdmin(): Promise<{ username: string; role: string; departments: string[] | null } | null> {
+  const jar = await cookies()
+  const token = jar.get(ADMIN_COOKIE)?.value
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null
+  await ensureEspaceTables()
+  const res = await pool.query(
+    `SELECT s.username, l.role, l.full_name, l.departments FROM public.admin_sessions s
+       JOIN public.logins l ON l.username = s.username
+      WHERE s.token_hash = $1 AND s.expires_at > NOW()`, [sha(token)])
+  const row = res.rows[0]
+  if (!row || (row.full_name || "").toLowerCase() === "block") return null
+  if (row.role !== "admin" && row.role !== "manager") return null
+  // An admin sees everyone. A manager sees only the teams given to him — none until the admin gives him one.
+  const departments = row.role === "admin" ? null : ((row.departments as string[] | null) || [])
+  return { username: row.username, role: row.role, departments }
+}
+/** true when this account may see / act on an employee of that department. */
+export const inScope = (admin: { departments: string[] | null }, department: string | null) =>
+  !admin.departments || admin.departments.includes(department || "")
+
+/** Refuses a write that comes from another website. */
+export const sameOrigin = (req: Request) => {
+  const origin = req.headers.get("origin")
+  if (!origin) return req.headers.get("sec-fetch-site") !== "cross-site"
+  try {
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host")
+    return new URL(origin).host === host
+  } catch { return false }
+}
+
+// -------------------------------------------------------------------- face
+const FACE_URL = process.env.FACE_SERVICE_URL || "http://127.0.0.1:8090"
+export const FACE_THRESHOLD = Number(process.env.FACE_THRESHOLD || 0.42)
+
+export class FaceError extends Error { }
+
+/** Sends one photo to the face service and returns the face signature. */
+export async function faceSignature(imageDataUrl: string): Promise<number[]> {
+  if (typeof imageDataUrl !== "string" || imageDataUrl.length < 2000) throw new FaceError("Photo manquante.")
+  if (imageDataUrl.length > 4_000_000) throw new FaceError("Photo trop lourde.")
+  let res: Response
+  try {
+    res = await fetch(`${FACE_URL}/embed`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-face-key": process.env.FACE_SERVICE_KEY || "" },
+      body: JSON.stringify({ image: imageDataUrl }),
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch {
+    throw new FaceError("Le service Face ID ne répond pas. Utilisez votre mot de passe.")
+  }
+  const data: any = await res.json().catch(() => null)
+  if (!res.ok || !data?.ok) throw new FaceError(data?.message || "Visage non reconnu sur la photo.")
+  return data.vector as number[]
+}
+export const cosine = (a: number[], b: number[]) => {
+  if (!a || !b || a.length !== b.length) return -1
+  let dot = 0, na = 0, nb = 0
+  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1)
+}
+
+// ------------------------------------------------------------------- dates
+export const iso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+export const parseDay = (s: any): Date | null => {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const [y, m, d] = s.split("-").map(Number)
+  const dt = new Date(y, m - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? dt : null
+}
+export const DAY_KEYS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"] as const
+export const DAY_NAMES = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"]
+
+export interface DayPlan { key: string; name: string; shift: string; rest: boolean; slots: string[] }
+
+/** The weekly plan of one employee, in a shape a phone screen can show. */
+export async function weekPlan(userId: number): Promise<DayPlan[]> {
+  const res = await pool.query(`SELECT * FROM public.user_schedules WHERE user_id = $1`, [userId])
+  const s = res.rows[0]
+  return DAY_KEYS.map((key, i) => {
+    const shift = (s?.[key] || "").trim()
+    const rest = !s ? false : shift.toLowerCase() === "repos"
+    const slots: string[] = []
+    if (s && !rest) {
+      const dIn = s[`${key}_in`], dOut = s[`${key}_out`]
+      if (dIn && dOut) slots.push(`${dIn} – ${dOut}`)
+      else if (s.is_coupure && s.p1_in && s.p1_out) {
+        slots.push(`${s.p1_in} – ${s.p1_out}`)
+        if (s.p2_in && s.p2_out) slots.push(`${s.p2_in} – ${s.p2_out}`)
+      } else if (s.is_fixed && s.fixed_in && s.fixed_out) slots.push(`${s.fixed_in} – ${s.fixed_out}`)
+    }
+    return { key, name: DAY_NAMES[i], shift: s ? (shift || "—") : "Non défini", rest, slots }
+  })
+}
+
+/** Working days between two dates for this employee (rest days are not counted). */
+export async function workingDays(userId: number, start: Date, end: Date) {
+  const plan = await weekPlan(userId)
+  const days: string[] = []
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    if (!plan[d.getDay()].rest) days.push(iso(d))
+  }
+  return days
+}
+
+export async function leaveEntitlement(user: { conge_jours: number | null }) {
+  if (user.conge_jours != null) return Number(user.conge_jours)
+  const res = await pool.query(`SELECT value FROM public.app_settings WHERE key = $1`, [DEFAULT_LEAVE_DAYS_KEY])
+  const n = Number(res.rows[0]?.value)
+  return Number.isFinite(n) && res.rows[0] ? n : null
+}
+
+/** Annual leave: entitlement, days taken and days waiting, for the current year. */
+export async function leaveBalance(user: { id: number; conge_jours: number | null }, year = new Date().getFullYear()) {
+  // A leave that crosses the new year is shared between the two years, in proportion to its calendar days.
+  const res = await pool.query(
+    `SELECT status, COALESCE(SUM(ROUND(days::numeric
+              * (LEAST(end_date::date, make_date($2::int, 12, 31)) - GREATEST(start_date::date, make_date($2::int, 1, 1)) + 1)
+              / GREATEST(end_date::date - start_date::date + 1, 1))), 0) AS d
+       FROM public.leave_requests
+      WHERE user_id = $1 AND type = 'Congé annuel'
+        AND start_date::date <= make_date($2::int, 12, 31) AND end_date::date >= make_date($2::int, 1, 1)
+        AND status IN ('Approuvé', 'En attente') GROUP BY status`, [user.id, year])
+  const taken = Number(res.rows.find((r: any) => r.status === "Approuvé")?.d || 0)
+  const pending = Number(res.rows.find((r: any) => r.status === "En attente")?.d || 0)
+  const entitlement = await leaveEntitlement(user)
+  return { year, entitlement, taken, pending, remaining: entitlement == null ? null : entitlement - taken }
+}
+
+export const publicLeave = (r: any) => ({
+  id: r.id, hasCertificate: !!r.certificate_name, type: r.type, start: iso(new Date(r.start_date)), end: iso(new Date(r.end_date)),
+  days: Number(r.days), reason: r.reason || "", status: r.status,
+  note: r.decision_note || "", decidedAt: r.decided_at, createdAt: r.created_at,
+})
+
+// ------------------------------------------------------------- month view
+const hhmm = (v: any) => (typeof v === "string" && /^\d{1,2}:\d{2}/.test(v) ? v.slice(0, 5) : null)
+const minutesBetween = (a: string | null, b: string | null) => {
+  if (!a || !b) return 0
+  const [h1, m1] = a.split(":").map(Number), [h2, m2] = b.split(":").map(Number)
+  let d = h2 * 60 + m2 - (h1 * 60 + m1)
+  if (d < 0) d += 24 * 60 // shift that ends after midnight
+  return d
+}
+export async function tableExists(name: string) {
+  const r = await pool.query(`SELECT to_regclass($1) AS t`, [`public."${name}"`])
+  return !!r.rows[0].t
+}
+
+/**
+ * One employee, one month: the status of each day and the totals
+ * (days worked, lates, absences, leave, sick leave). Used by the employee's
+ * phone and by the monthly report, so both always show the same numbers.
+ */
+export async function monthView(user: { id: number }, month: string) {
+  const [y, m] = month.split("-").map(Number)
+  const first = new Date(y, m - 1, 1), last = new Date(y, m, 0)
+  const today = iso(new Date())
+  const table = `paiecurrent_${y}_${String(m).padStart(2, "0")}`
+  const rows = (await tableExists(table))
+    ? (await pool.query(
+      `SELECT date, present, retard, remarque, updated, clock_in, clock_out, p1_in, p1_out, p2_in, p2_out
+         FROM public."${table}" WHERE user_id = $1`, [user.id])).rows
+    : []
+  const byDay = new Map<string, any>(rows.map((r: any) => [iso(new Date(r.date)), r]))
+  const leaves = (await pool.query(
+    `SELECT type, start_date, end_date, paid FROM public.leave_requests
+      WHERE user_id = $1 AND status = 'Approuvé' AND start_date <= $3 AND end_date >= $2`,
+    [user.id, iso(first), iso(last)])).rows
+  const absents = (await pool.query(
+    `SELECT date, type, reason FROM public.absents WHERE user_id = $1 AND date >= $2 AND date < ($3::date + 1)`,
+    [user.id, iso(first), iso(last)])).rows
+  const absentBy = new Map<string, any>(absents.map((a: any) => [iso(new Date(a.date)), a]))
+  const plan = await weekPlan(user.id)
+  // Days before the employee was added to the application are not absences: nothing is known about them.
+  const joined: string = (await pool.query(`SELECT to_char(created_at, 'YYYY-MM-DD') AS d FROM public.users WHERE id = $1`, [user.id])).rows[0]?.d || ""
+
+  // Days set by hand in the calendar of the pay forecast (T work, R rest, A absence, C leave, S sick): they count here too.
+  const hand: Record<string, string> = (await tableExists("pay_forecast_adjust"))
+    ? ((await pool.query(`SELECT days FROM public.pay_forecast_adjust WHERE user_id = $1 AND month = $2`, [user.id, month]).catch(() => ({ rows: [] as any[] }))).rows[0]?.days || {})
+    : {}
+
+  // The planning table holds the CURRENT week only. A day of an earlier week is a rest day
+  // when the calculation of that day wrote « Repos », not when this week's planning says so.
+  const now = new Date()
+  const thisMonday = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)))
+  const days: any[] = []
+  const t = { present: 0, late: 0, lateMinutes: 0, absent: 0, justified: 0, rest: 0, leave: 0, sick: 0, workedMinutes: 0, manual: 0 }
+  for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
+    const key = iso(d), r = byDay.get(key), p = plan[d.getDay()]
+    const restDay = key >= thisMonday ? p.rest : (r?.remarque || "").toLowerCase() === "repos"
+    const leave = !restDay && leaves.find((l: any) => iso(new Date(l.start_date)) <= key && key <= iso(new Date(l.end_date)))
+    const cin = hhmm(r?.clock_in) || hhmm(r?.p1_in), cout = hhmm(r?.clock_out) || hhmm(r?.p2_out) || hhmm(r?.p1_out)
+    const present = Number(r?.present || 0), late = Number(r?.retard || 0)
+    let status: string, label = ""
+    const h = hand[key]
+    if (h) {
+      t.manual += 1
+      // A day typed by the manager counts as he typed it, whatever the date.
+      if (h === "T") { status = late > 0 && cin ? "late" : "present"; label = "Présent (saisi à la main)" }
+      else if (h === "R") { status = "rest"; label = "Repos (saisi à la main)" }
+      else if (h === "C") { status = "leave"; label = "Congé (saisi à la main)" }
+      else if (h === "S") { status = "sick"; label = "Congé maladie (saisi à la main)" }
+      else { status = "absent"; label = "Absent (saisi à la main)" }
+    }
+    else if (joined && key < joined && !cin && !(present > 0)) { status = "none"; label = "Avant son arrivée dans l'application" }
+    else if (leave) { status = leave.type === "Congé maladie" ? "sick" : "leave"; label = leave.type }
+    else if (cin && (present > 0 || key === today)) {
+      status = late > 0 ? "late" : "present"
+      label = late > 0 ? `Retard ${late} min` : "Présent"
+    }
+    else if (restDay || (r?.remarque || "").toLowerCase() === "repos") { status = "rest"; label = "Repos" }
+    else if (key > today) { status = "planned"; label = p.slots.join(" · ") || p.shift }
+    else if (key === today) { status = "pending"; label = "Pas encore pointé" }
+    else if (!r) { status = "none"; label = "" }
+    else {
+      const a = absentBy.get(key)
+      const justified = (a?.type || "").toLowerCase().startsWith("justifi")
+      if (!justified && present > 0 && r?.updated) {
+        // Declared present by a manager on the payslip, without any punch.
+        status = late > 0 ? "late" : "present"; label = "Présent (corrigé à la main)"
+      } else {
+        status = justified || present > 0 ? "justified" : "absent"
+        label = status === "justified" ? "Absence justifiée" : "Absent"
+      }
+    }
+    let worked = 0
+    if (status === "present" || status === "late") {
+      worked = hhmm(r?.p1_in) && hhmm(r?.p2_in)
+        ? minutesBetween(hhmm(r.p1_in), hhmm(r.p1_out)) + minutesBetween(hhmm(r.p2_in), hhmm(r.p2_out))
+        : minutesBetween(cin, cout)
+      t.present += h === "T" ? Math.max(1, present) : present > 0 ? present : 0
+      if (late > 0 && status === "late") { t.late += 1; t.lateMinutes += late }
+      t.workedMinutes += worked
+    } else if (status === "absent") t.absent += 1
+    else if (status === "justified") t.justified += 1
+    else if (status === "rest" && (key <= today || h)) t.rest += 1
+    else if (status === "leave") t.leave += 1
+    else if (status === "sick") t.sick += 1
+    // Paid or not: the choice made when the leave was approved wins over the name of the leave.
+    const unpaid = !h && !!leave && (leave.paid === false || (leave.paid == null && /sans solde/i.test(leave.type)))
+    days.push({ date: key, status, label, manual: !!h, unpaid, in: status === "leave" || status === "sick" ? null : cin, out: status === "pending" || status === "leave" || status === "sick" ? null : cout, late, worked })
+  }
+  return { month, days, totals: t }
+}

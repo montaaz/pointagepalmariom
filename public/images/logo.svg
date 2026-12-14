@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Palmariom Holding">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a8a69"/>
+      <stop offset="1" stop-color="#175542"/>
+    </linearGradient>
+    <path id="top" d="M 96 256 A 160 160 0 0 1 416 256"/>
+    <path id="bot" d="M 76 256 A 180 180 0 0 0 436 256"/>
+  </defs>
+  <circle cx="256" cy="256" r="256" fill="#fafcfb"/>
+  <circle cx="256" cy="256" r="238" fill="none" stroke="#1f6f54" stroke-width="8"/>
+  <circle cx="256" cy="256" r="222" fill="none" stroke="#c9a227" stroke-width="3"/>
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="700" letter-spacing="9" fill="#1f6f54" text-anchor="middle">
+    <textPath href="#top" startOffset="50%">PALMARIOM</textPath>
+  </text>
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="26" letter-spacing="12" fill="#a67c2e" text-anchor="middle">
+    <textPath href="#bot" startOffset="50%">HOLDING</textPath>
+  </text>
+  <!-- palm: trunk + fronds -->
+  <path d="M250 378 C246 330 250 290 262 248 L274 252 C266 292 264 332 270 378 Z" fill="#a67c2e"/>
+  <g fill="url(#g)">
+    <path d="M266 250 C230 196 180 186 138 206 C182 204 222 220 266 250 Z"/>
+    <path d="M266 250 C302 196 352 186 394 206 C350 204 310 220 266 250 Z"/>
+    <path d="M266 250 C226 232 176 244 150 284 C186 256 226 248 266 250 Z"/>
+    <path d="M266 250 C306 232 356 244 382 284 C346 256 306 248 266 250 Z"/>
+    <path d="M266 250 C252 200 262 160 290 134 C276 172 272 210 266 250 Z"/>
+    <path d="M266 250 C262 204 236 170 204 152 C232 180 250 212 266 250 Z"/>
+  </g>
+  <path d="M196 384 H336" stroke="#c9a227" stroke-width="5" stroke-linecap="round"/>
+</svg>
