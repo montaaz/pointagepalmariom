@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import {
-  AlertTriangle, CheckCircle2, Fingerprint, Loader2, Pause, Play, Plus, Radar, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff,
+  AlertTriangle, CheckCircle2, Fingerprint, Loader2, Pause, Play, Plus, Radar, RefreshCw, RotateCcw, Trash2, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react"
 import { Sidebar } from "@/components/sidebar"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,14 @@ type Device = {
 }
 type Config = { auto: boolean; intervalSeconds: number; historyDays: number }
 type Status = { started: boolean; running: boolean; lastRunAt: string | null; lastRecompute: string | null; recomputeError: string | null; pendingDays: string[] }
+type DevUser = {
+  zktId: number | null; rawId: string; name: string; names: string[]; devices: string[]
+  status: "new" | "link" | "exists" | "conflict" | "invalid"; user?: { id: number; username: string }
+}
+type DevUsers = { devices: { id: number; name: string; ok: boolean; count: number; error?: string }[]; users: DevUser[] }
+const STATUS_LABEL: Record<DevUser["status"], string> = {
+  new: "Nouveau", link: "À lier", exists: "Déjà enregistré", conflict: "Noms différents", invalid: "Numéro invalide",
+}
 type Hit = { ip: string; port: number; protocol: string; serial: string | null; name: string | null; users: number | null; logs: number | null; added: boolean; error?: string }
 
 const API = "/api/admin/pointeuses"
@@ -51,6 +59,9 @@ export default function PointeusesPage() {
   const [range, setRange] = useState("")
   const [scan, setScan] = useState<{ ranges: string[]; scanned: number; hits: Hit[] } | null>(null)
   const [form, setForm] = useState({ name: "", ip: "", port: "4370" })
+  const [devUsers, setDevUsers] = useState<DevUsers | null>(null)
+  const [picked, setPicked] = useState<Record<string, boolean>>({})
+  const [names, setNames] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     try {
@@ -117,6 +128,31 @@ export default function PointeusesPage() {
   const reimport = async (d: Device) => {
     if (!(await askConfirm(`Relire les ${config?.historyDays ?? 31} derniers jours de « ${d.name} » ? Utile après avoir donné un numéro de pointeuse à un employé. Aucun pointage ne sera dupliqué.`))) return
     update(d, { reimport: true }, `re-${d.id}`)
+  }
+  const readUsers = () => run("users", async () => {
+    setDevUsers(null)
+    const r: DevUsers = await call({ action: "users" })
+    setDevUsers(r)
+    const p: Record<string, boolean> = {}, n: Record<string, string> = {}
+    for (const u of r.users) { p[u.rawId] = u.status === "new" || u.status === "link"; n[u.rawId] = u.name }
+    setPicked(p); setNames(n)
+    const failed = r.devices.filter((d) => !d.ok)
+    if (failed.length) notify(`Lecture impossible : ${failed.map((d) => `${d.name} — ${d.error}`).join(" ; ")}`)
+  })
+  const importUsers = async () => {
+    const chosen = (devUsers?.users || []).filter((u) => picked[u.rawId] && u.zktId && u.status !== "exists" && u.status !== "invalid")
+    if (!chosen.length) return notify("Cochez au moins un employé.")
+    const nNew = chosen.filter((u) => u.status !== "link").length, nLink = chosen.length - nNew
+    if (!(await askConfirm(`Enregistrer ${nNew} nouvel(s) employé(s)${nLink ? ` et donner son numéro de pointeuse à ${nLink} employé(s) existant(s)` : ""} ? Leurs empreintes seront ensuite relues depuis les pointeuses.`))) return
+    run("import", async () => {
+      const r = await call({
+        action: "importUsers",
+        users: chosen.map((u) => ({ zktId: u.zktId, name: (names[u.rawId] || u.name).trim(), linkUserId: u.status === "link" ? u.user?.id : null })),
+      })
+      notify(`${r.created} employé(s) créé(s), ${r.linked} lié(s).${r.skipped.length ? `\nIgnorés : ${r.skipped.map((x: any) => `${x.zktId} (${x.reason})`).join(", ")}` : ""}\nLes pointages sont en cours de relecture.`)
+      setDevUsers(null)
+      await load()
+    })
   }
   const saveCfg = (patch: Partial<Config>) => run("cfg", async () => { const r = await call({ action: "config", ...patch }); setConfig(r.config) })
 
@@ -263,6 +299,89 @@ export default function PointeusesPage() {
                   )
                 })}
               </div>
+            )}
+          </Card>
+
+          {/* Employés enregistrés dans les pointeuses */}
+          <Card className="p-5 sm:p-6 border-[#b9cfc4]/50 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-bold text-[#12332a] flex items-center gap-2"><Users className="h-4 w-4" /> Employés des pointeuses</p>
+                <p className="text-sm text-[#4d665d] mt-1">
+                  Lit les employés enregistrés dans toutes les pointeuses actives. Rien n'est enregistré avant votre confirmation, et rien n'est modifié dans les pointeuses.
+                </p>
+              </div>
+              <Button onClick={readUsers} disabled={!!busy || !devices.some((d) => d.enabled)} className="bg-[#1f6f54] hover:bg-[#185a44] text-white shrink-0">
+                {busy === "users" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />} Récupérer les employés
+              </Button>
+            </div>
+            {devUsers && (
+              <>
+                <p className="text-xs text-[#4d665d]">
+                  {devUsers.devices.map((d) => `${d.name} : ${d.ok ? `${d.count} employé(s)` : `échec (${d.error})`}`).join(" · ")}
+                  {" · "}{devUsers.users.length} numéro(s) différent(s)
+                </p>
+                {devUsers.users.some((u) => u.status === "conflict") && (
+                  <p className="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2">
+                    Certains numéros portent des noms différents selon la pointeuse (non cochés). Vérifiez qu'il s'agit bien de la même personne avant de les cocher : toutes les empreintes de ce numéro seront attribuées à un seul employé.
+                  </p>
+                )}
+                <div className="rounded-xl border border-[#b9cfc4]/50 overflow-x-auto max-h-[28rem] overflow-y-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-[#f4f8f5] text-[#4d665d] text-xs uppercase sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2 w-8">
+                          <input type="checkbox" aria-label="Tout cocher"
+                            checked={devUsers.users.filter((u) => u.status === "new" || u.status === "link").every((u) => picked[u.rawId])}
+                            onChange={(e) => setPicked((p) => { const n = { ...p }; for (const u of devUsers.users) if (u.status === "new" || u.status === "link") n[u.rawId] = e.target.checked; return n })} />
+                        </th>
+                        <th className="px-3 py-2 text-left">ID pointeuse</th>
+                        <th className="px-3 py-2 text-left">Nom</th>
+                        <th className="px-3 py-2 text-left">Pointeuses</th>
+                        <th className="px-3 py-2 text-left">État</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#b9cfc4]/30">
+                      {devUsers.users.map((u) => {
+                        const locked = u.status === "exists" || u.status === "invalid"
+                        return (
+                          <tr key={u.rawId} className={cn(locked && "opacity-60")}>
+                            <td className="px-3 py-2">
+                              <input type="checkbox" disabled={locked} checked={!!picked[u.rawId]} aria-label={`Choisir ${u.name}`}
+                                onChange={(e) => setPicked((p) => ({ ...p, [u.rawId]: e.target.checked }))} />
+                            </td>
+                            <td className="px-3 py-2 font-mono">{u.rawId}</td>
+                            <td className="px-3 py-2">
+                              {u.status === "new" || u.status === "conflict" ? (
+                                <input value={names[u.rawId] ?? u.name} onChange={(e) => setNames((n) => ({ ...n, [u.rawId]: e.target.value }))}
+                                  className="w-full min-w-40 rounded border border-[#b9cfc4] bg-white px-2 py-1 outline-none focus:border-[#1f6f54]" />
+                              ) : (u.user?.username || u.name)}
+                              {u.names.length > 1 && <p className="text-xs text-amber-700 mt-0.5">Noms : {u.names.join(" / ")}</p>}
+                            </td>
+                            <td className="px-3 py-2 text-[#4d665d]">{u.devices.join(", ")}</td>
+                            <td className="px-3 py-2">
+                              <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold",
+                                u.status === "new" && "bg-emerald-100 text-emerald-800",
+                                u.status === "link" && "bg-sky-100 text-sky-800",
+                                u.status === "exists" && "bg-slate-100 text-slate-600",
+                                (u.status === "conflict" || u.status === "invalid") && "bg-amber-100 text-amber-800")}>
+                                {STATUS_LABEL[u.status]}
+                              </span>
+                              {u.status === "link" && <span className="block text-xs text-[#4d665d] mt-0.5">→ {u.user?.username}</span>}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex justify-end">
+                  <Button onClick={importUsers} disabled={!!busy} className="bg-[#1f6f54] hover:bg-[#185a44] text-white">
+                    {busy === "import" ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                    Enregistrer {devUsers.users.filter((u) => picked[u.rawId] && u.status !== "exists" && u.status !== "invalid").length} employé(s)
+                  </Button>
+                </div>
+              </>
             )}
           </Card>
 

@@ -8,11 +8,13 @@
  *   POST { action: "test", id }                      connexion + informations de la pointeuse
  *   POST { action: "sync", id? }                     lecture immédiate (une ou toutes)
  *   POST { action: "config", auto?, intervalSeconds?, historyDays? }
+ *   POST { action: "users" }                         lit les employés enregistrés dans les pointeuses
+ *   POST { action: "importUsers", users: [{ zktId, name, linkUserId? }] }  les enregistre dans la plateforme
  */
 import { NextRequest, NextResponse } from "next/server"
 import { currentAdmin, ensureEspaceTables, sameOrigin } from "@/lib/espace"
 import {
-  addPointeuse, deletePointeuse, getConfig, listPointeuses, localRanges, saveConfig, scanNetwork, syncAll,
+  addPointeuse, deletePointeuse, getConfig, importDeviceUsers, readDeviceUsers, listPointeuses, localRanges, saveConfig, scanNetwork, syncAll,
   syncStatus, testPointeuse, updatePointeuse,
 } from "@/lib/pointeuses"
 
@@ -72,6 +74,13 @@ export async function POST(req: NextRequest) {
       }
       case "config":
         return json({ ok: true, config: await saveConfig(body) })
+      case "users":
+        return json({ ok: true, ...(await readDeviceUsers()) })
+      case "importUsers": {
+        const list = Array.isArray(body.users) ? body.users.slice(0, 5000) : []
+        if (!list.length) return fail("Aucun employé choisi.")
+        return json({ ok: true, ...(await importDeviceUsers(list)) })
+      }
       default:
         return fail("Action inconnue.")
     }

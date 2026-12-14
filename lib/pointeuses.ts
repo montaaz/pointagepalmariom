@@ -532,3 +532,123 @@ export function syncStatus() {
     recomputeError: state.recomputeError, pendingDays: [...state.pendingDays].sort(), lastResults: state.lastResults,
   }
 }
+
+// ------------------------------------------------- employés enregistrés dans les pointeuses
+export type DeviceUser = {
+  zktId: number | null      // numéro de l'employé dans la pointeuse (Ac-No) = users.zktime_id
+  rawId: string
+  name: string               // nom retenu (celui de la première pointeuse qui en a un)
+  names: string[]            // noms différents trouvés sur les pointeuses
+  devices: string[]          // pointeuses où l'employé est enregistré
+  status: "new" | "link" | "exists" | "conflict" | "invalid"
+  user?: { id: number; username: string } // employé de la plateforme concerné (exists / link)
+}
+
+const sameName = (a: string, b: string) =>
+  a.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase() ===
+  b.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
+
+/**
+ * Lit la liste des employés de chaque pointeuse active, sans rien écrire.
+ *  new      inconnu de la plateforme : sera créé avec son numéro
+ *  link     un employé du même nom existe sans numéro : le numéro lui sera donné
+ *  exists   déjà lié à ce numéro
+ *  conflict le même numéro porte des noms différents selon la pointeuse : à vérifier
+ *  invalid  numéro non numérique : ignoré
+ */
+export async function readDeviceUsers() {
+  await ensurePointeuseTables()
+  const devices = (await pool.query(`SELECT * FROM public.pointeuses WHERE enabled = TRUE ORDER BY id`)).rows
+  const report: { id: number; name: string; ok: boolean; count: number; error?: string }[] = []
+  const byId = new Map<string, { rawId: string; names: string[]; devices: string[] }>()
+  for (const d of devices) {
+    try {
+      if (!(await tcpOpen(d.ip, d.port, 3000)) && !(await udpReplies([d.ip], d.port, 3000)).size) {
+        throw new Error(`pointeuse injoignable sur ${d.ip}:${d.port}`)
+      }
+      const list: any[] = await withDevice(d.ip, d.port, 15_000, async (zk) => {
+        const r = await zk.getUsers()
+        return Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []
+      })
+      for (const u of list) {
+        const rawId = text(u.userId ?? u.user_id ?? u.uid) || ""
+        if (!rawId) continue
+        const e = byId.get(rawId) ?? { rawId, names: [], devices: [] }
+        const nm = text(u.name)
+        if (nm && !e.names.some((x) => sameName(x, nm))) e.names.push(nm)
+        if (!e.devices.includes(d.name)) e.devices.push(d.name)
+        byId.set(rawId, e)
+      }
+      report.push({ id: d.id, name: d.name, ok: true, count: list.length })
+    } catch (e) {
+      report.push({ id: d.id, name: d.name, ok: false, count: 0, error: errText(e) })
+    }
+  }
+
+  const rows = (await pool.query(`SELECT id, username, zktime_id FROM public.users`)).rows
+  const byZk = new Map<number, { id: number; username: string }>()
+  for (const r of rows) if (r.zktime_id != null) byZk.set(Number(r.zktime_id), { id: r.id, username: r.username })
+  const users: DeviceUser[] = []
+  for (const e of byId.values()) {
+    const n = /^\d{1,9}$/.test(e.rawId) ? Number(e.rawId) : NaN
+    const zktId = Number.isInteger(n) && n > 0 ? n : null
+    const name = e.names[0] || `Employé ${e.rawId}`
+    const base = { zktId, rawId: e.rawId, name, names: e.names, devices: e.devices }
+    if (zktId === null) { users.push({ ...base, status: "invalid" }); continue }
+    const linked = byZk.get(zktId)
+    if (linked) { users.push({ ...base, status: "exists", user: linked }); continue }
+    if (e.names.length > 1) { users.push({ ...base, status: "conflict" }); continue }
+    const homonyms = rows.filter((r) => r.zktime_id == null && sameName(r.username || "", name))
+    if (homonyms.length === 1) users.push({ ...base, status: "link", user: { id: homonyms[0].id, username: homonyms[0].username } })
+    else users.push({ ...base, status: "new" })
+  }
+  users.sort((a, b) => (a.zktId ?? 1e12) - (b.zktId ?? 1e12) || a.rawId.localeCompare(b.rawId))
+  return { devices: report, users }
+}
+
+/**
+ * Enregistre les employés choisis : création (rôle « user », actif) avec leur numéro de pointeuse,
+ * ou numéro donné à l'employé du même nom. Un numéro déjà utilisé n'est jamais donné une seconde fois.
+ * Ensuite l'historique des pointeuses est relu pour enregistrer leurs empreintes.
+ */
+export async function importDeviceUsers(items: { zktId: number; name: string; linkUserId?: number | null }[]) {
+  await ensurePointeuseTables()
+  const client = await pool.connect()
+  let created = 0, linked = 0
+  const skipped: { zktId: number; reason: string }[] = []
+  try {
+    await client.query("BEGIN")
+    await client.query(`LOCK TABLE public.users IN SHARE ROW EXCLUSIVE MODE`)
+    const seen = new Set<number>()
+    for (const it of items) {
+      const zk = Number(it.zktId)
+      const name = String(it.name || "").replace(/\s+/g, " ").trim().slice(0, 100) || `Employé ${zk}`
+      if (!Number.isInteger(zk) || zk <= 0 || zk > 999_999_999) { skipped.push({ zktId: zk, reason: "numéro invalide" }); continue }
+      if (seen.has(zk)) { skipped.push({ zktId: zk, reason: "en double dans la liste" }); continue }
+      seen.add(zk)
+      const taken = await client.query(`SELECT username FROM public.users WHERE zktime_id = $1 LIMIT 1`, [zk])
+      if (taken.rowCount) { skipped.push({ zktId: zk, reason: `déjà utilisé par ${taken.rows[0].username}` }); continue }
+      if (it.linkUserId) {
+        const r = await client.query(
+          `UPDATE public.users SET zktime_id = $1 WHERE id = $2 AND zktime_id IS NULL`, [zk, Number(it.linkUserId)])
+        if (r.rowCount) { linked++; continue }
+      }
+      await client.query(
+        `INSERT INTO public.users (username, role, status, zktime_id, is_blocked) VALUES ($1, 'user', 'Active', $2, FALSE)`,
+        [name, zk])
+      created++
+    }
+    await client.query("COMMIT")
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => { })
+    throw e
+  } finally {
+    client.release()
+  }
+  if (created + linked > 0) {
+    // Les empreintes de ces employés étaient ignorées : on relit l'historique (sans doublon).
+    await pool.query(`UPDATE public.pointeuses SET last_punch_at = NULL`)
+    setTimeout(() => { syncAll().catch((e) => console.error("[pointeuses] relecture après import :", errText(e))) }, 500)
+  }
+  return { created, linked, skipped }
+}
