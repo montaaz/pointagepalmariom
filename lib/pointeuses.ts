@@ -229,7 +229,7 @@ const realLog = console.log
 let hushed = 0
 const hush = () => { if (hushed++ === 0) console.log = () => { } }
 const unhush = () => { if (hushed > 0 && --hushed === 0) console.log = realLog }
-async function withDevice<T>(ip: string, port: number, timeoutMs: number, job: (zk: any) => Promise<T>): Promise<T> {
+async function withDevice<T>(ip: string, port: number, timeoutMs: number, job: (zk: any) => Promise<T>, totalMs = timeoutMs * 4): Promise<T> {
   const mod: any = await import("zkteco-js")
   const Zk = mod.default || mod
   inport = inport >= 5999 ? 5200 : inport + 1 // port local UDP différent à chaque connexion
@@ -243,7 +243,7 @@ async function withDevice<T>(ip: string, port: number, timeoutMs: number, job: (
   try {
     return await Promise.race([
       work,
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("la pointeuse ne répond pas (délai dépassé)")), timeoutMs * 4) }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("la pointeuse ne répond pas (délai dépassé)")), totalMs) }),
     ])
   } finally {
     clearTimeout(timer)
@@ -378,7 +378,11 @@ async function syncDevice(d: any, cfg: PointeuseConfig, staff: Map<number, { id:
       const info = await zk.getInfo().catch(() => null)
       const logs = await zk.getAttendances()
       return { info, list: Array.isArray(logs) ? logs : Array.isArray(logs?.data) ? logs.data : [] }
-    })
+    }, 10 * 60_000) // jusqu'à 10 min : une pointeuse peut garder des dizaines de milliers de pointages
+    // La bibliothèque rend sans erreur une liste tronquée si un paquet manque ; les pointages arrivent du plus
+    // ancien au plus récent, donc ce sont les derniers qui manqueraient. On le signale au lieu de l'ignorer.
+    const expected = Number.isInteger(raw.info?.logCounts) ? raw.info.logCounts : null
+    const partial = expected != null && raw.list.length < expected
     // Seuls les pointages récents sont repris : depuis le dernier pointage connu (marge de 2 jours),
     // ou les « historyDays » derniers jours à la première synchronisation.
     const now = Date.now()
@@ -418,13 +422,15 @@ async function syncDevice(d: any, cfg: PointeuseConfig, staff: Map<number, { id:
       if (r.rowCount) { added += r.rowCount; days.push(t.replace(/_/g, "-")) }
     }
     const unknownIds = [...unknown].sort((a, b) => a - b)
+    const partialMsg = partial ? `lecture incomplète : ${raw.list.length} pointages lus sur ${expected} (nouvel essai au prochain cycle)` : null
     await pool.query(
-      `UPDATE public.pointeuses SET last_sync_at = NOW(), last_ok_at = NOW(), last_error = NULL, last_read = $2, last_added = $3,
+      `UPDATE public.pointeuses SET last_sync_at = NOW(), last_ok_at = CASE WHEN $8::text IS NULL THEN NOW() ELSE last_ok_at END,
+              last_error = $8, last_read = $2, last_added = $3,
               last_punch_at = $4, unknown_ids = $5, users_count = COALESCE($6, users_count), logs_count = COALESCE($7, logs_count)
         WHERE id = $1`,
       [d.id, raw.list.length, added, newest ? localStamp(new Date(newest)) : null, unknownIds.length ? unknownIds.slice(0, 50).join(",") : null,
-        raw.info?.userCounts ?? null, raw.info?.logCounts ?? null])
-    return { ...base, ok: true, read: raw.list.length, added, unknownIds, days, ms: Date.now() - started }
+        raw.info?.userCounts ?? null, raw.info?.logCounts ?? null, partialMsg])
+    return { ...base, ok: !partialMsg, ...(partialMsg ? { error: partialMsg } : {}), read: raw.list.length, added, unknownIds, days, ms: Date.now() - started }
   } catch (e) {
     const error = errText(e)
     await pool.query(`UPDATE public.pointeuses SET last_sync_at = NOW(), last_error = $2 WHERE id = $1`, [d.id, error]).catch(() => { })
@@ -544,9 +550,15 @@ export type DeviceUser = {
   user?: { id: number; username: string } // employé de la plateforme concerné (exists / link)
 }
 
-const sameName = (a: string, b: string) =>
-  a.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase() ===
-  b.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
+const normName = (a: string) => a.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
+const sameName = (a: string, b: string) => normName(a) === normName(b)
+/** Même nom, ou nom coupé (certaines pointeuses ne gardent que 8 caractères) : « Test Alp » = « Test Alpha ». */
+const sameOrCut = (a: string, b: string) => {
+  const x = normName(a), y = normName(b)
+  if (x === y) return true
+  const [short, long] = x.length < y.length ? [x, y] : [y, x]
+  return short.length >= 6 && long.startsWith(short)
+}
 
 /**
  * Lit la liste des employés de chaque pointeuse active, sans rien écrire.
@@ -556,6 +568,35 @@ const sameName = (a: string, b: string) =>
  *  conflict le même numéro porte des noms différents selon la pointeuse : à vérifier
  *  invalid  numéro non numérique : ignoré
  */
+const GET_USERS = Buffer.from([0x01, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+/**
+ * Liste des employés d'une pointeuse. En TCP, lecture directe : la bibliothèque rend sans erreur une liste
+ * tronquée quand un paquet manque, et ne connaît que le format 72 octets (certains modèles utilisent 28).
+ */
+async function readUsersFrom(zk: any): Promise<{ userId: string; name: string | null }[]> {
+  if (zk.connectionType !== "tcp" || !zk.ztcp?.readWithBuffer) {
+    const r = await zk.getUsers()
+    const list: any[] = Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []
+    return list.map((u) => ({ userId: text(u.userId ?? u.user_id ?? u.uid) || "", name: text(u.name) }))
+  }
+  await zk.ztcp.freeData().catch(() => { })
+  const r = await zk.ztcp.readWithBuffer(GET_USERS)
+  await zk.ztcp.freeData().catch(() => { })
+  const data: Buffer = r?.data instanceof Buffer ? r.data : Buffer.alloc(0)
+  if (data.length < 4) { if (r?.err) throw r.err; return [] }
+  const declared = data.readUInt32LE(0)
+  const body = data.subarray(4, 4 + Math.min(declared || data.length - 4, data.length - 4))
+  const size = body.length % 72 === 0 ? 72 : body.length % 28 === 0 ? 28 : declared && declared % 28 === 0 && declared % 72 !== 0 ? 28 : 72
+  const ascii = (b: Buffer) => b.toString("latin1").split("\0")[0].trim()
+  const out: { userId: string; name: string | null }[] = []
+  for (let o = 0; o + size <= body.length; o += size) {
+    const rec = body.subarray(o, o + size)
+    if (size === 72) out.push({ userId: ascii(rec.subarray(48, 57)), name: ascii(rec.subarray(11, 35)) || null })
+    else out.push({ userId: String(rec.readUInt32LE(24)), name: ascii(rec.subarray(8, 16)) || null })
+  }
+  return out
+}
+
 export async function readDeviceUsers() {
   await ensurePointeuseTables()
   const devices = (await pool.query(`SELECT * FROM public.pointeuses WHERE enabled = TRUE ORDER BY id`)).rows
@@ -566,20 +607,38 @@ export async function readDeviceUsers() {
       if (!(await tcpOpen(d.ip, d.port, 3000)) && !(await udpReplies([d.ip], d.port, 3000)).size) {
         throw new Error(`pointeuse injoignable sur ${d.ip}:${d.port}`)
       }
-      const list: any[] = await withDevice(d.ip, d.port, 15_000, async (zk) => {
-        const r = await zk.getUsers()
-        return Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []
-      })
+      // Jusqu'à 3 lectures : on garde la plus complète, et on compare au nombre annoncé par la pointeuse.
+      let list: any[] = [], expected: number | null = null, lastErr: any = null
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await withDevice(d.ip, d.port, 20_000, async (zk) => {
+            const info = await zk.getInfo().catch(() => null)
+            return { expected: Number.isInteger(info?.userCounts) ? info.userCounts : null, users: await readUsersFrom(zk) }
+          })
+          if (r.expected != null) expected = r.expected
+          if (r.users.length > list.length) list = r.users
+          if (expected != null ? list.length >= expected : list.length > 0) break
+        } catch (e) { lastErr = e }
+      }
+      if (!list.length && lastErr) throw lastErr
       for (const u of list) {
         const rawId = text(u.userId ?? u.user_id ?? u.uid) || ""
         if (!rawId) continue
         const e = byId.get(rawId) ?? { rawId, names: [], devices: [] }
         const nm = text(u.name)
-        if (nm && !e.names.some((x) => sameName(x, nm))) e.names.push(nm)
+        if (nm) {
+          const i = e.names.findIndex((x) => sameOrCut(x, nm))
+          if (i < 0) e.names.push(nm)
+          else if (nm.length > e.names[i].length) e.names[i] = nm // on garde le nom complet
+        }
         if (!e.devices.includes(d.name)) e.devices.push(d.name)
         byId.set(rawId, e)
       }
-      report.push({ id: d.id, name: d.name, ok: true, count: list.length })
+      const partial = expected != null && list.length < expected
+      report.push({
+        id: d.id, name: d.name, ok: !partial, count: list.length,
+        ...(partial ? { error: `lecture incomplète : ${list.length} employés lus sur ${expected} (relancez « Récupérer les employés »)` } : {}),
+      })
     } catch (e) {
       report.push({ id: d.id, name: d.name, ok: false, count: 0, error: errText(e) })
     }
