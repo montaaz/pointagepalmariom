@@ -7,9 +7,9 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
-import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays } from "lucide-react"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, RotateCcw } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
-import { useState, useMemo, useEffect, Suspense } from "react"
+import { useState, useMemo, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -1043,101 +1043,21 @@ function EmployeesContent() {
         </DialogContent>
       </Dialog>
 
-      {/* View Profile Dialog */}
+      {/* View Profile Dialog : badge professionnel */}
       <Dialog open={showProfileDialog} onOpenChange={setShowProfileDialog}>
-        <DialogContent showCloseButton={false} className="em-prof bg-white border-0 w-[95vw] max-w-[95vw] p-0 overflow-hidden gap-0 overflow-y-auto">
-          {selectedEmployee && (() => {
-            const e = selectedEmployee
-            const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
-            const cin = cinData?.getCinCard
-            const hasDept = !!e.department && e.department !== "Non assigné"
-            const checks = [e.photo, e.email, e.phone, e.cin, e.cnss, e.baseSalary > 0, e.zktecoId, e.isFixed || e.isCoupure, hasDept]
-            const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100)
-            const tile = (i: number, icon: React.ReactNode, label: string, value: React.ReactNode, opts: { wide?: boolean; tone?: string; empty?: boolean } = {}) => (
-              <div className={cn("ep-tile", opts.wide && "wide", opts.empty && "empty")} style={{ ["--i" as any]: i }} data-tone={opts.tone || "green"}>
-                <span className="ic">{icon}</span>
-                <div><dt>{label}</dt><dd>{value}</dd></div>
-              </div>
-            )
-            return (
-              <>
-                <div className={cn("ep-head", e.is_blocked && "off")}>
-                  <span className="ep-shine" aria-hidden />
-                  <button type="button" className="ep-x" onClick={() => setShowProfileDialog(false)} aria-label="Fermer"><X /></button>
-                  <p className="ep-eye">Fiche employé</p>
-                  <div className="ep-who">
-                    <div className="ep-ava">
-                      {e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}
-                      {e.status === "IN" && <i />}
-                    </div>
-                    <div className="ep-name">
-                      <DialogTitle asChild><h2>{e.name}</h2></DialogTitle>
-                      <p>
-                        <span className={cn("ep-chip", !hasDept && "dim")}><Building2 />{hasDept ? e.department : "Sans département"}</span>
-                        <RoleBadge role={e.role} />
-                        <span className={cn("ep-chip", e.status === "IN" ? "in" : "out")}>{e.status === "IN" ? "Présent" : "Absent"}</span>
-                        {e.is_blocked && <span className="ep-chip lock"><Lock />Accès bloqué</span>}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="ep-prog" aria-label={`Fiche complétée à ${pct} %`}>
-                    <div><span>Fiche complétée</span><b>{pct} %</b></div>
-                    <p><i style={{ width: `${pct}%` }} /></p>
-                  </div>
-                  <div className="ep-quick">
-                    {e.phone && <a href={`tel:${e.phone}`}><Phone />Appeler</a>}
-                    {e.email && <a href={`mailto:${e.email}`}><Mail />Écrire</a>}
-                  </div>
-                </div>
-
-                <div className="ep-body">
-                  <p className="ep-sec" style={{ ["--i" as any]: 0 }}>Coordonnées</p>
-                  <dl className="ep-tiles">
-                    {tile(1, <Mail />, "E-mail", e.email ? <span title={e.email}>{e.email}</span> : <em>Non renseigné</em>, { wide: true, tone: "blue", empty: !e.email })}
-                    {tile(2, <Phone />, "Téléphone", e.phone || <em>Non renseigné</em>, { tone: "blue", empty: !e.phone })}
-                    {tile(3, <CreditCard />, "CIN", e.cin || <em>Non renseigné</em>, { tone: "blue", empty: !e.cin })}
-                  </dl>
-
-                  <p className="ep-sec" style={{ ["--i" as any]: 4 }}>Travail</p>
-                  <dl className="ep-tiles">
-                    {tile(5, <Fingerprint />, "ID pointeuse", e.zktecoId ? <b className="ep-id">#{e.zktecoId}</b> : <em>Non défini</em>, { tone: "gold", empty: !e.zktecoId })}
-                    {tile(6, <DollarSign />, "Salaire de base", seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString('fr-FR')} TND` : <em>Non défini</em>) : <span className="em-hide">••••••</span>, { tone: "gold", empty: seeSalary && !(e.baseSalary > 0) })}
-                    {tile(7, <ShieldCheck />, "CNSS", e.cnss ? <span className="em-ok">{e.cnss}</span> : <em>Non défini</em>, { empty: !e.cnss })}
-                    {tile(8, <Clock />, "Horaire", <span className="wrap">
-                      {e.isCoupure
-                        ? <>{e.p1_in?.slice(0, 5)} – {e.p1_out?.slice(0, 5)}<br />{e.p2_in?.slice(0, 5)} – {e.p2_out?.slice(0, 5)}</>
-                        : e.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>}
-                      {(e.isFixed || e.isCoupure) && <small>{e.isCoupure ? "Mode coupure" : "Mode fixe"}</small>}
-                    </span>, { empty: !(e.isFixed || e.isCoupure) })}
-                  </dl>
-
-                  {(cin?.cin_photo_front || cin?.cin_photo_back) && (
-                    <>
-                      <p className="ep-sec" style={{ ["--i" as any]: 9 }}>Carte d'identité</p>
-                      <div className="ep-docs" style={{ ["--i" as any]: 10 }}>
-                        {cin.cin_photo_front && (
-                          <button type="button" onClick={() => { setCinPhotoToView(cin.cin_photo_front); setShowCinPhotoDialog(true) }}>
-                            <img src={cin.cin_photo_front} alt="Carte d'identité, recto" /><span>Recto</span>
-                          </button>
-                        )}
-                        {cin.cin_photo_back && (
-                          <button type="button" onClick={() => { setCinPhotoToView(cin.cin_photo_back); setShowCinPhotoDialog(true) }}>
-                            <img src={cin.cin_photo_back} alt="Carte d'identité, verso" /><span>Verso</span>
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                  {loadingCin && <p className="ep-load"><Loader2 className="animate-spin" />Chargement des documents…</p>}
-                </div>
-
-                <div className="ep-foot">
-                  <button type="button" onClick={() => setShowProfileDialog(false)}>Fermer</button>
-                  <button type="button" className="go" onClick={() => { setShowProfileDialog(false); handleEditClick(e) }}><Edit />Modifier la fiche</button>
-                </div>
-              </>
-            )
-          })()}
+        <DialogContent showCloseButton={false} aria-describedby={undefined} className="em-badge max-w-[94vw]">
+          {selectedEmployee && (
+            <EmployeeBadge
+              key={selectedEmployee.id}
+              e={selectedEmployee}
+              seeSalary={!!(currentUser?.role === 'admin' || permissions.employees?.view_salary)}
+              cin={cinData?.getCinCard}
+              loadingCin={!!loadingCin}
+              onClose={() => setShowProfileDialog(false)}
+              onEdit={() => { const e = selectedEmployee; setShowProfileDialog(false); handleEditClick(e) }}
+              onViewCin={(src) => { setCinPhotoToView(src); setShowCinPhotoDialog(true) }}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1213,6 +1133,136 @@ function EmployeesContent() {
 const WH_DAYS = [["lun", "Lundi"], ["mar", "Mardi"], ["mer", "Mercredi"], ["jeu", "Jeudi"], ["ven", "Vendredi"], ["sam", "Samedi"], ["dim", "Dimanche"]] as const
 
 /** The employee's hours of this week, read from the planning. Read-only: the planning is the only place where hours are set. */
+/* ───────────────────────── Badge professionnel (fiche employé) ─────────────────────────
+ * Carte 3D suspendue à un cordon : elle tombe en se balançant à l'ouverture, suit la souris
+ * (inclinaison + reflet holographique) et se retourne pour montrer les détails. */
+const BADGE_ROLES: Record<string, string> = { admin: "Administrateur", manager: "Gérant", user: "Employé" }
+
+function badgeBars(seed: string) {
+  let h = 2166136261
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  const bars: { x: number; w: number }[] = []
+  let x = 0
+  for (let i = 0; i < 44; i++) {
+    h = Math.imul(h ^ (h >>> 13), 1274126177)
+    const w = 1 + (Math.abs(h) % 3), gap = 1 + (Math.abs(h >> 5) % 2)
+    bars.push({ x, w }); x += w + gap
+  }
+  return { bars, width: x }
+}
+
+function EmployeeBadge({ e, seeSalary, cin, loadingCin, onClose, onEdit, onViewCin }: {
+  e: any; seeSalary: boolean; cin: any; loadingCin: boolean
+  onClose: () => void; onEdit: () => void; onViewCin: (src: string) => void
+}) {
+  const [flipped, setFlipped] = useState(false)
+  const tilt = useRef<HTMLDivElement>(null)
+  const hasDept = !!e.department && e.department !== "Non assigné"
+  const num = String(e.zktecoId || e.id || "").padStart(6, "0")
+  const code = useMemo(() => badgeBars(`${e.id}-${e.zktecoId}-${e.name}`), [e.id, e.zktecoId, e.name])
+  const present = e.status === "IN"
+
+  const move = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (ev.pointerType !== "mouse" || !tilt.current) return
+    const r = tilt.current.getBoundingClientRect()
+    const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height
+    const s = tilt.current.style
+    s.setProperty("--rx", `${((0.5 - y) * 16).toFixed(2)}deg`)
+    s.setProperty("--ry", `${((x - 0.5) * 20).toFixed(2)}deg`)
+    s.setProperty("--mx", `${(x * 100).toFixed(1)}%`)
+    s.setProperty("--my", `${(y * 100).toFixed(1)}%`)
+    s.setProperty("--glow", "1")
+  }
+  const leave = () => {
+    const s = tilt.current?.style; if (!s) return
+    s.setProperty("--rx", "0deg"); s.setProperty("--ry", "0deg"); s.setProperty("--glow", "0")
+  }
+  const row = (icon: React.ReactNode, label: string, value: React.ReactNode, empty = false, i = 0) => (
+    <div className={cn("bd-row", empty && "empty")} style={{ ["--i" as any]: i }}>
+      <span>{icon}</span><div><dt>{label}</dt><dd>{value}</dd></div>
+    </div>
+  )
+
+  return (
+    <div className={cn("bd-stage", e.is_blocked && "off")}>
+      <button type="button" className="bd-x" onClick={onClose} aria-label="Fermer"><X /></button>
+      <div className="bd-swing">
+        <div className="bd-cord" aria-hidden><i /></div>
+        <div className="bd-clip" aria-hidden><i /></div>
+        <div className="bd-tilt" ref={tilt} onPointerMove={move} onPointerLeave={leave}>
+          <div className={cn("bd-card", flipped && "flip")}>
+            {/* ── Recto : le badge ── */}
+            <div className="bd-face bd-front" onClick={() => setFlipped(true)} role="button" tabIndex={-1} aria-label="Voir les détails">
+              <span className="bd-slot" aria-hidden />
+              <div className="bd-top">
+                <div><b>PALMARIOM</b><small>Badge professionnel</small></div>
+                <span className="bd-chip" aria-hidden><i /><i /><i /><i /></span>
+              </div>
+              <div className="bd-photo">
+                <div>{e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}</div>
+                <i className={cn(present && "in")} title={present ? "Présent" : "Absent"} />
+              </div>
+              <DialogTitle asChild><h2 className="bd-name">{e.name}</h2></DialogTitle>
+              <p className="bd-role">{BADGE_ROLES[e.role] || e.role}</p>
+              <p className={cn("bd-dept", !hasDept && "dim")}><Building2 />{hasDept ? e.department : "Sans département"}</p>
+              <div className="bd-meta">
+                <div><small>ID pointeuse</small><b>{e.zktecoId ? `#${e.zktecoId}` : "—"}</b></div>
+                <div><small>Statut</small><b className={cn(present ? "in" : "out")}>{present ? "Présent" : "Absent"}</b></div>
+              </div>
+              <div className="bd-code">
+                <svg viewBox={`0 0 ${code.width} 30`} preserveAspectRatio="none" aria-hidden>
+                  {code.bars.map((b, i) => <rect key={i} x={b.x} y="0" width={b.w} height="30" />)}
+                </svg>
+                <span>N° {num}</span>
+              </div>
+              <span className="bd-seal" aria-hidden><ShieldCheck /></span>
+              {e.is_blocked && <span className="bd-stamp">Accès bloqué</span>}
+              <span className="bd-holo" aria-hidden />
+              <span className="bd-sheen" aria-hidden />
+            </div>
+
+            {/* ── Verso : les détails ── */}
+            <div className="bd-face bd-back">
+              <span className="bd-slot" aria-hidden />
+              <div className="bd-bhead">
+                <small>Détails de l'employé</small>
+                <b>{e.name}</b>
+              </div>
+              <dl className="bd-list">
+                {row(<Mail />, "E-mail", e.email ? <a href={`mailto:${e.email}`}>{e.email}</a> : <em>Non renseigné</em>, !e.email, 0)}
+                {row(<Phone />, "Téléphone", e.phone ? <a href={`tel:${e.phone}`}>{e.phone}</a> : <em>Non renseigné</em>, !e.phone, 1)}
+                {row(<CreditCard />, "CIN", e.cin || <em>Non renseigné</em>, !e.cin, 2)}
+                {row(<ShieldCheck />, "CNSS", e.cnss || <em>Non défini</em>, !e.cnss, 3)}
+                {row(<DollarSign />, "Salaire de base", seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString("fr-FR")} TND` : <em>Non défini</em>) : "••••••", seeSalary && !(e.baseSalary > 0), 4)}
+                {row(<Clock />, "Horaire", e.isCoupure
+                  ? <>{e.p1_in?.slice(0, 5)}–{e.p1_out?.slice(0, 5)} · {e.p2_in?.slice(0, 5)}–{e.p2_out?.slice(0, 5)}</>
+                  : e.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>, !(e.isFixed || e.isCoupure), 5)}
+              </dl>
+              {(cin?.cin_photo_front || cin?.cin_photo_back) && (
+                <div className="bd-docs">
+                  {cin.cin_photo_front && <button type="button" onClick={(ev) => { ev.stopPropagation(); onViewCin(cin.cin_photo_front) }}><img src={cin.cin_photo_front} alt="CIN recto" /><span>Recto</span></button>}
+                  {cin.cin_photo_back && <button type="button" onClick={(ev) => { ev.stopPropagation(); onViewCin(cin.cin_photo_back) }}><img src={cin.cin_photo_back} alt="CIN verso" /><span>Verso</span></button>}
+                </div>
+              )}
+              {loadingCin && <p className="bd-load"><Loader2 className="animate-spin" />Chargement des documents…</p>}
+              <span className="bd-holo" aria-hidden />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="bd-actions">
+        <button type="button" onClick={() => setFlipped((f) => !f)} style={{ ["--i" as any]: 0 }}>
+          <RotateCcw />{flipped ? "Voir le badge" : "Voir les détails"}
+        </button>
+        {e.phone && <a href={`tel:${e.phone}`} style={{ ["--i" as any]: 1 }}><Phone />Appeler</a>}
+        {e.email && <a href={`mailto:${e.email}`} style={{ ["--i" as any]: 2 }}><Mail />Écrire</a>}
+        <button type="button" className="go" onClick={onEdit} style={{ ["--i" as any]: 3 }}><Edit />Modifier</button>
+      </div>
+    </div>
+  )
+}
+
 function WeekHours({ userId }: { userId: number | null }) {
   const [state, setState] = useState<{ loading: boolean; row: any | null; week: string }>({ loading: !!userId, row: null, week: "" })
   useEffect(() => {
@@ -1630,5 +1680,99 @@ body:has(.em-prof[data-state="open"],.em-form[data-state="open"]) [data-slot="di
 @media (prefers-reduced-motion:reduce){
 .em-prof,.em-form,.em-prof *,.em-form *,.em-prof *:before,.em-form *:before{animation:none!important;transition:none!important}
 }
+/* ── Badge professionnel ── */
+@property --rx{syntax:"<angle>";inherits:true;initial-value:0deg}
+@property --ry{syntax:"<angle>";inherits:true;initial-value:0deg}
+@keyframes bdDrop{0%{transform:translateY(-115vh) rotate(0)}48%{transform:translateY(14px) rotate(7deg)}60%{transform:translateY(-6px) rotate(-6deg)}72%{transform:translateY(2px) rotate(4deg)}84%{transform:rotate(-2deg)}93%{transform:rotate(1deg)}100%{transform:none}}
+@keyframes bdSheen{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(330%) skewX(-20deg)}}
+@keyframes bdUp{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes bdSeal{to{transform:rotate(360deg)}}
+@keyframes bdDot{0%,100%{box-shadow:0 0 0 3px rgba(63,240,160,.35)}50%{box-shadow:0 0 0 8px rgba(63,240,160,0)}}
+@keyframes bdIdle{0%,100%{transform:rotate(-.6deg)}50%{transform:rotate(.6deg)}}
+body:has(.em-badge[data-state="open"]) [data-slot="dialog-overlay"]{background:radial-gradient(ellipse at 50% 28%,rgba(18,120,78,.45),rgba(2,16,11,.9) 70%)!important;-webkit-backdrop-filter:blur(10px) saturate(1.25);backdrop-filter:blur(10px) saturate(1.25)}
+.em-badge{background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;outline:none!important;padding:0!important;max-width:min(560px,96vw)!important;width:94vw!important;overflow:visible!important;max-height:none!important;top:52%!important}
+.em-badge[data-state="open"]{animation:none!important}
+.bd-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px;color:#fff;--gold:#e9c877}
+.bd-x{position:absolute;top:-4px;right:calc(50% - min(170px,41vw) - 58px);z-index:20;width:44px;height:44px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .15s,transform .15s;animation:bdUp .4s .3s both}
+.bd-x:hover{background:rgba(255,255,255,.22);transform:rotate(90deg)}.bd-x svg{width:20px;height:20px}
+.bd-swing{position:relative;display:flex;flex-direction:column;align-items:center;transform-origin:50% -60px;animation:bdDrop 1.25s cubic-bezier(.3,.7,.3,1) both,bdIdle 6s 1.4s ease-in-out infinite}
+.bd-cord{position:absolute;bottom:100%;left:50%;width:30px;height:100vh;margin-left:-15px;margin-bottom:-6px;background:linear-gradient(90deg,#063a27,#0f7a50 30%,#12a86a 50%,#0f7a50 70%,#063a27);box-shadow:0 0 20px rgba(0,0,0,.4);overflow:hidden}
+.bd-cord i{position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 22px,rgba(233,200,119,.55) 22px 24px,transparent 24px 46px)}
+.bd-clip{position:relative;z-index:2;width:54px;height:30px;margin-bottom:-10px;border-radius:10px 10px 14px 14px;background:linear-gradient(180deg,#f8f4e6,#c9c2a8 45%,#8f8a77 55%,#e8e2cc);box-shadow:0 6px 12px -4px rgba(0,0,0,.6),inset 0 1px 0 #fff}
+.bd-clip i{position:absolute;left:50%;bottom:-14px;width:20px;height:22px;margin-left:-10px;border:3px solid #cfc8b0;border-top:0;border-radius:0 0 10px 10px}
+.bd-tilt{--rx:0deg;--ry:0deg;--mx:50%;--my:30%;--glow:0;perspective:1200px;width:min(340px,82vw);transition:--rx .5s cubic-bezier(.2,.8,.2,1),--ry .5s cubic-bezier(.2,.8,.2,1)}
+.bd-card{position:relative;width:100%;aspect-ratio:54/86;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(calc(var(--ry) + 0deg));transition:transform .9s cubic-bezier(.2,.85,.25,1.1)}
+.bd-card.flip{transform:rotateX(var(--rx)) rotateY(calc(var(--ry) + 180deg))}
+.bd-face{position:absolute;inset:0;border-radius:26px;overflow:hidden;-webkit-backface-visibility:hidden;backface-visibility:hidden;padding:30px 24px 20px;display:flex;flex-direction:column;align-items:center;background:
+  radial-gradient(circle at 18% 12%,rgba(233,200,119,.22),transparent 38%),
+  repeating-radial-gradient(circle at 50% 120%,rgba(255,255,255,.035) 0 1px,transparent 1px 9px),
+  linear-gradient(160deg,#052d1f 0%,#0a5a3c 55%,#0d7049 100%);
+  box-shadow:0 0 0 1.5px rgba(233,200,119,.75),0 0 0 6px rgba(255,255,255,.06),0 50px 90px -30px rgba(0,0,0,.85),0 0 calc(var(--glow) * 60px) rgba(63,240,160,.25)}
+.bd-face:before{content:"";position:absolute;inset:8px;border-radius:20px;border:1px solid rgba(233,200,119,.28);pointer-events:none}
+.bd-front{cursor:pointer}
+.bd-back{transform:rotateY(180deg);align-items:stretch;padding:30px 20px 18px}
+.bd-stage.off .bd-face{background:linear-gradient(160deg,#1f2624,#3b4643 60%,#4d5955);box-shadow:0 0 0 1.5px rgba(200,200,200,.5),0 50px 90px -30px rgba(0,0,0,.85)}
+.bd-slot{position:absolute;top:12px;left:50%;width:58px;height:9px;margin-left:-29px;border-radius:9px;background:rgba(0,0,0,.55);box-shadow:inset 0 2px 3px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.12)}
+.bd-top{width:100%;display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.bd-top b{display:block;font-size:15px;font-weight:900;letter-spacing:.32em;background:linear-gradient(90deg,#f6e3a8,#c9a03d,#f6e3a8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.bd-top small{display:block;margin-top:2px;font-size:9.5px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.bd-chip{width:40px;height:30px;border-radius:7px;background:linear-gradient(135deg,#f3dc95,#b8892b 50%,#f0d58c);display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:5px;box-shadow:inset 0 0 0 1px rgba(90,60,0,.4)}
+.bd-chip i{border:1px solid rgba(90,60,0,.45);border-radius:2px}
+.bd-photo{position:relative;margin-top:20px;animation:bdUp .6s .9s both}
+.bd-photo>div{width:128px;height:128px;border-radius:36px;padding:4px;background:conic-gradient(from 210deg,#f6e3a8,#b8892b,#f6e3a8,#8a6512,#f6e3a8);box-shadow:0 22px 40px -20px rgba(0,0,0,.9)}
+.bd-photo img,.bd-photo span{width:100%;height:100%;border-radius:32px;object-fit:cover;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#12a86a,#0a5c3d);font-size:56px;font-weight:900;color:#fff;border:3px solid #052d1f}
+.bd-photo>i{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:50%;background:#7b8a84;border:4px solid #063a27}
+.bd-photo>i.in{background:#3ff0a0;animation:bdDot 1.8s ease-in-out infinite}
+.bd-name{margin:16px 0 0;max-width:100%;text-align:center;font-size:25px;font-weight:900;line-height:1.15;letter-spacing:-.01em;color:#fff;overflow-wrap:anywhere;text-shadow:0 2px 12px rgba(0,0,0,.4);animation:bdUp .55s 1s both}
+.bd-role{margin:6px 0 0;font-size:11.5px;font-weight:800;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);animation:bdUp .55s 1.06s both}
+.bd-dept{margin:12px 0 0;display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);font-size:13px;font-weight:800;animation:bdUp .55s 1.12s both}
+.bd-dept svg{width:14px;height:14px;color:var(--gold)}
+.bd-dept.dim{border-style:dashed;color:rgba(255,255,255,.65)}
+.bd-meta{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto;animation:bdUp .55s 1.18s both}
+.bd-meta>div{padding:9px 12px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.1)}
+.bd-meta small{display:block;font-size:9.5px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+.bd-meta b{display:block;margin-top:2px;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;color:#fff}
+.bd-meta b.in{color:#7dffc4}.bd-meta b.out{color:rgba(255,255,255,.75)}
+.bd-code{width:100%;margin-top:12px;padding:9px 12px 7px;border-radius:12px;background:#f7f3e6;color:#062a1d;display:flex;flex-direction:column;align-items:center;gap:3px;animation:bdUp .55s 1.24s both}
+.bd-code svg{width:100%;height:30px;fill:#062a1d}
+.bd-code span{font:800 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.3em}
+.bd-seal{position:absolute;right:16px;top:118px;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:conic-gradient(#ff9ad5,#9ad0ff,#a6ffcb,#fff3a0,#ff9ad5);opacity:.85;box-shadow:inset 0 0 0 3px rgba(255,255,255,.4);animation:bdSeal 8s linear infinite}
+.bd-seal svg{width:20px;height:20px;color:#063a27;animation:bdSeal 8s linear infinite reverse}
+.bd-stamp{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);padding:6px 18px;border:3px solid #ef5b4d;border-radius:10px;color:#ff7a6e;font-size:20px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;background:rgba(40,0,0,.25)}
+.bd-holo{position:absolute;inset:0;pointer-events:none;border-radius:inherit;mix-blend-mode:color-dodge;opacity:calc(.18 + var(--glow) * .3);transition:opacity .4s;background:
+  radial-gradient(circle at var(--mx) var(--my),rgba(255,255,255,.55),transparent 42%),
+  linear-gradient(115deg,transparent 20%,rgba(255,154,213,.35) 36%,rgba(154,208,255,.35) 46%,rgba(166,255,203,.35) 56%,transparent 72%);
+  background-size:100% 100%,240% 240%;background-position:0 0,var(--mx) var(--my)}
+.bd-sheen{position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);animation:bdSheen 1.3s 1.25s cubic-bezier(.4,0,.2,1) both}
+.bd-bhead{text-align:center;margin:6px 0 12px}
+.bd-bhead small{display:block;font-size:10px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:var(--gold)}
+.bd-bhead b{display:block;margin-top:4px;font-size:18px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-list{flex:1 1 auto;margin:0;display:flex;flex-direction:column;gap:7px;min-height:0;overflow:auto;scrollbar-width:none}
+.bd-row{display:flex;align-items:center;gap:11px;padding:8px 11px;border-radius:14px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.09)}
+.bd-card.flip .bd-row{animation:bdUp .45s both;animation-delay:calc(var(--i) * 60ms + .35s)}
+.bd-row>span{flex:none;width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,rgba(233,200,119,.28),rgba(233,200,119,.1));color:var(--gold)}
+.bd-row>span svg{width:15px;height:15px}
+.bd-row>div{min-width:0}
+.bd-row dt{font-size:9.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+.bd-row dd{margin:1px 0 0;font-size:14px;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-row dd a{color:#fff;text-decoration:none}.bd-row dd a:hover{color:var(--gold);text-decoration:underline}
+.bd-row dd em{font-style:normal;color:rgba(255,255,255,.45)}
+.bd-row.empty{border-style:dashed;background:transparent}
+.bd-docs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;flex:none}
+.bd-docs button{position:relative;padding:0;border:1px solid rgba(233,200,119,.4);border-radius:12px;overflow:hidden;aspect-ratio:16/10;background:#000;cursor:zoom-in;transition:transform .2s}
+.bd-docs button:hover{transform:scale(1.04)}
+.bd-docs img{width:100%;height:100%;object-fit:cover;display:block}
+.bd-docs span{position:absolute;left:6px;bottom:6px;padding:2px 8px;border-radius:999px;background:rgba(5,42,28,.8);color:var(--gold);font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.bd-load{display:flex;align-items:center;justify-content:center;gap:7px;margin:10px 0 0;font-size:12.5px;color:rgba(255,255,255,.7)}.bd-load svg{width:15px;height:15px}
+.bd-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin-top:6px}
+.bd-actions>*{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 17px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font:inherit;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .15s,transform .15s,box-shadow .15s;animation:bdUp .5s both;animation-delay:calc(var(--i) * 70ms + 1.3s)}
+.bd-actions>*:hover{background:rgba(255,255,255,.2);transform:translateY(-2px)}
+.bd-actions svg{width:16px;height:16px}
+.bd-actions .go{border-color:#c9a03d;background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05;box-shadow:0 14px 26px -14px rgba(201,160,61,.9)}
+.bd-actions .go:hover{background:linear-gradient(145deg,#f6e0a0,#d4ad4c)}
+@media (max-height:760px){.bd-tilt{width:min(290px,78vw)}.bd-photo>div{width:104px;height:104px;border-radius:30px}.bd-name{font-size:21px}.bd-face{padding:26px 20px 16px}}
+@media (max-width:560px){.bd-x{top:-64px;right:14px}}
+@media (max-width:420px){.bd-face{padding:26px 18px 16px}.bd-name{font-size:21px}.bd-photo>div{width:108px;height:108px}.bd-actions>*{padding:0 13px;font-size:13px}}
+@media (prefers-reduced-motion:reduce){.bd-swing,.bd-sheen,.bd-seal,.bd-seal svg,.bd-photo>i.in,.bd-stage *{animation:none!important}.bd-card{transition:none}}
 @media (prefers-reduced-motion:reduce){.em-kpi>span.live i{animation:none}.em-card{transition:none}}
 `
