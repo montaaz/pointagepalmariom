@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AlarmClock, BadgeDollarSign, CalendarClock, Hourglass, Moon, RotateCcw, Save, UserX } from "lucide-react"
+import { AlarmClock, BadgeDollarSign, Hourglass, Moon, RotateCcw, Save, UserX } from "lucide-react"
 import { askConfirm, notify } from "@/components/nice-dialogs"
 
 type Rules = {
@@ -123,11 +123,6 @@ export function PointageRules() {
             : <>Chaque journée s'arrête à 04:00 : la sortie d'un poste de nuit est lue comme une entrée du lendemain.</>}>
           <div className="pr-f"><span>Marge avant l'entrée et après la sortie</span><Num value={rules.night.marginHours} onChange={(n) => set("night", { marginHours: n })} min={0.5} max={8} step={0.5} unit="h" disabled={!canEdit || !rules.night.on} /></div>
         </Row>
-
-        <Row locked={!canEdit} icon={<CalendarClock />} title="Anciens modes dans le Calendrier" on={rules.legacyModes.on} onToggle={(v) => set("legacyModes", { on: v })}
-          text={rules.legacyModes.on
-            ? <>Le Calendrier propose encore les modes « Normal » (matin 07:00 / soir 16:00) et « Coupure » (4 pointages par jour).</>
-            : <>Le Calendrier ne propose plus de choix de mode : les heures viennent du planning, jour par jour.</>} />
       </div>
 
       {canEdit && (

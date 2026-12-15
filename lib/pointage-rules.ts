@@ -42,7 +42,7 @@ export function cleanPointageRules(x: any): PointageRules {
     autoAbsence: { on: bool(i.autoAbsence?.on, D.autoAbsence.on), afterMinutes: Math.round(num(i.autoAbsence?.afterMinutes, 0, 720, D.autoAbsence.afterMinutes)) },
     night: { on: bool(i.night?.on, D.night.on), marginHours: Math.round(num(i.night?.marginHours, 0.5, 8, D.night.marginHours) * 2) / 2 },
     chef: { on: false }, // the « Chef_Cuisine » rule is retired: that team follows its planning like the others
-    legacyModes: { on: bool(i.legacyModes?.on, D.legacyModes.on) },
+    legacyModes: { on: false }, // retired: the Calendrier takes its hours from the planning only
   }
 }
 
