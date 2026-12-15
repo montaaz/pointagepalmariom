@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentEmployee, deviceEmployee, openEmployeeSession, closeEmployeeSession,
   verifyPassword, hashPassword, passwordProblem, registerFailure, isLocked, sameOrigin,
-  faceSignature, cosine, FACE_THRESHOLD, FaceError,
+  faceSignature, faceSignatureMany, faceProbe, cosine, FACE_THRESHOLD, FaceError,
   iso, parseDay, weekPlan, workingDays, leaveBalance, publicLeave, LEAVE_TYPES, monthView, tableExists, DAY_KEYS } from "@/lib/espace"
 import { currentPlans, WEEK, applyDueWeeks, upcomingWeeks, weekLeaves, mondayIso } from "@/lib/planning"
 
@@ -160,6 +160,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       return json({ ok: true })
     }
 
+    if (route === "face/probe") {
+      // Guidance while scanning: for the signed-in employee, or on a phone already trusted for Face ID.
+      const who = (await currentEmployee()) || (await deviceEmployee())
+      if (!who) return fail("Session expirée. Reconnectez-vous.", 401)
+      try { return json({ ok: true, ...(await faceProbe(body.image)) }) } catch (e) {
+        if (e instanceof FaceError) return fail(e.message, 422)
+        throw e
+      }
+    }
+
     if (route === "logout") {
       await closeEmployeeSession(!!body.forgetDevice)
       return json({ ok: true })
@@ -193,7 +203,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
         return fail("Mot de passe incorrect.", 401)
       }
       let vec: number[]
-      try { vec = await faceSignature(body.image) } catch (e) {
+      try { vec = await faceSignatureMany(body.images, body.image) } catch (e) {
         if (e instanceof FaceError) return fail(e.message, 422)
         throw e
       }

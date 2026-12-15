@@ -31,7 +31,7 @@ const api = async (path: string, body?: any) => {
   }
   const data = await res.json().catch(() => ({ ok: false, message: "Erreur du serveur." }))
   // Session ended while the space was open: back to the sign-in screen.
-  if (res.status === 401 && typeof window !== "undefined" && !/^(me|login|face-login|logout)$/.test(path) && /^Session expirée/.test(String(data?.message || ""))) window.location.reload()
+  if (res.status === 401 && typeof window !== "undefined" && !/^(me|login|face-login|face\/probe|logout)$/.test(path) && /^Session expirée/.test(String(data?.message || ""))) window.location.reload()
   return { status: res.status, ...data }
 }
 
@@ -148,6 +148,9 @@ const CSS = `
 .pe span.bg-violet-500{background:#1aa79a}
 `
 
+/** Live guidance while scanning (where the face is, how the head is turned). */
+const probeFace = async (image: string) => { const r = await api("face/probe", { image }); return r.ok ? r : null }
+
 // ------------------------------------------------------------------ Login
 function Login({ device, onDone }: { device: { name: string } | null; onDone: () => void }) {
   const [login, setLogin] = useState(""), [password, setPassword] = useState(""), [show, setShow] = useState(false)
@@ -160,11 +163,12 @@ function Login({ device, onDone }: { device: { name: string } | null; onDone: ()
     setBusy(false)
     if (r.ok) onDone(); else setError(r.message || "Connexion impossible.")
   }
+  const [faceDone, setFaceDone] = useState(false)
   const shot = async (image: string) => {
     setFaceBusy(true); setFaceError("")
     const r = await api("face-login", { image })
     setFaceBusy(false)
-    if (r.ok) onDone(); else setFaceError(r.message || "Visage non reconnu.")
+    if (r.ok) { setFaceDone(true); setTimeout(onDone, 900) } else setFaceError(r.message || "Visage non reconnu.")
   }
 
   return (
@@ -207,7 +211,7 @@ function Login({ device, onDone }: { device: { name: string } | null; onDone: ()
           <p className="mt-5 text-center text-xs text-[#6b8279]">Identifiant oublié ? Demandez-le à votre responsable.</p>
         </div>
       </div>
-      {face && <FaceCamera title="Regardez l'écran" hint="Placez votre visage dans le cercle." busy={faceBusy} error={faceError} onShot={shot} onClose={() => setFace(false)} />}
+      {face && <FaceCamera mode="verify" title="Regardez l'écran" hint="Placez votre visage dans le cercle." busy={faceBusy} error={faceError} done={faceDone} onShot={shot} onClose={() => setFace(false)} probe={probeFace} />}
     </div>
   )
 }
@@ -650,11 +654,12 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
   const [step, setStep] = useState<"" | "password" | "camera">(""), [facePw, setFacePw] = useState("")
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   useEffect(() => { api("photo").then((r) => r.ok && setPhoto(r.photo)) }, [])
-  const enroll = async (image: string) => {
+  const [faceDone, setFaceDone] = useState(false)
+  const enroll = async (image: string, images?: string[]) => {
     setBusy(true); setError("")
-    const r = await api("face", { image, password: facePw })
+    const r = await api("face", { image, images, password: facePw })
     setBusy(false)
-    if (r.ok) { setStep(""); setFacePw(""); setSaved("Face ID est activé sur ce téléphone."); reload() }
+    if (r.ok) { setFaceDone(true); setTimeout(() => { setFaceDone(false); setStep(""); setFacePw(""); setSaved("Face ID est activé sur ce téléphone."); reload() }, 1500) }
     else { setError(r.message || "Erreur."); if (r.status === 401) setStep("password") }
   }
   const removeFace = async () => { if (!await askConfirm("Désactiver Face ID ?")) return; await api("face/remove", {}); setSaved("Face ID est désactivé."); reload() }
@@ -698,7 +703,7 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
 
       <button onClick={() => onLogout(false)} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#dbe7e0] bg-white py-4 font-bold text-[#12332a]"><LogOut className="h-5 w-5" />Se déconnecter</button>
       <button onClick={async () => await askConfirm("Ce téléphone ne proposera plus Face ID. Continuer ?") && onLogout(true)} className="w-full py-2 text-sm font-semibold text-[#6b8279]">Se déconnecter et oublier ce téléphone</button>
-      {step === "camera" && <FaceCamera title="Enregistrez votre visage" hint="Placez votre visage dans le cercle, sans lunettes de soleil ni masque." busy={busy} error={error} onShot={enroll} onClose={() => setStep("")} />}
+      {step === "camera" && <FaceCamera title="Comment configurer Face ID" hint="Placez votre visage dans le cercle, puis faites un cercle avec la tête pour capturer tous les angles de votre visage." busy={busy} error={error} done={faceDone} onShot={enroll} onClose={() => setStep("")} probe={probeFace} />}
     </div>
   )
 }

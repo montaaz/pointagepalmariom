@@ -334,6 +334,48 @@ export async function faceSignature(imageDataUrl: string): Promise<number[]> {
   if (!res.ok || !data?.ok) throw new FaceError(data?.message || "Visage non reconnu sur la photo.")
   return data.vector as number[]
 }
+/** Live guidance during a scan: where the face is and how the head is turned (nothing is kept). */
+export async function faceProbe(imageDataUrl: string) {
+  if (typeof imageDataUrl !== "string" || imageDataUrl.length < 1000 || imageDataUrl.length > 1_500_000) throw new FaceError("Image invalide.")
+  let res: Response
+  try {
+    res = await fetch(`${FACE_URL}/probe`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-face-key": process.env.FACE_SERVICE_KEY || "" },
+      body: JSON.stringify({ image: imageDataUrl }),
+      signal: AbortSignal.timeout(6000),
+    })
+  } catch {
+    throw new FaceError("Le service Face ID ne répond pas.")
+  }
+  const data: any = await res.json().catch(() => null)
+  if (!res.ok || !data?.ok) throw new FaceError(data?.message || "Analyse impossible.")
+  return { face: !!data.face, message: data.message || "", yaw: Number(data.yaw) || 0, pitch: Number(data.pitch) || 0, cx: Number(data.cx) || 0, cy: Number(data.cy) || 0, size: Number(data.size) || 0, dark: !!data.dark }
+}
+
+/**
+ * Enrolment from several angles: the first photo (facing) is the reference, the
+ * others must show the same person; their signatures are averaged into one,
+ * which recognises the face better when it is a little turned.
+ */
+export async function faceSignatureMany(images: unknown, fallback?: unknown): Promise<number[]> {
+  const list = (Array.isArray(images) ? images : []).filter((x) => typeof x === "string").slice(0, 6) as string[]
+  if (!list.length) return faceSignature(String(fallback || ""))
+  const ref = await faceSignature(list[0])
+  const vecs = [ref]
+  for (const img of list.slice(1)) {
+    let v: number[]
+    try { v = await faceSignature(img) } catch { continue } // a blurred angle is simply left out
+    const sim = cosine(ref, v)
+    if (sim < 0.2) throw new FaceError("Le visage a changé pendant le scan. Recommencez, seul devant la caméra.")
+    if (sim >= 0.45) vecs.push(v)
+  }
+  const sum = new Array(ref.length).fill(0)
+  for (const v of vecs) for (let i = 0; i < v.length; i++) sum[i] += v[i]
+  const norm = Math.sqrt(sum.reduce((a, x) => a + x * x, 0)) || 1
+  return sum.map((x) => Math.round((x / norm) * 1e6) / 1e6)
+}
+
 export const cosine = (a: number[], b: number[]) => {
   if (!a || !b || a.length !== b.length) return -1
   let dot = 0, na = 0, nb = 0

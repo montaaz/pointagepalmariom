@@ -54,14 +54,17 @@ export default function CongesPage() {
   const [defDays, setDefDays] = useState("")
   const [scan, setScan] = useState<{ id: number; name: string } | null>(null), [scanBusy, setScanBusy] = useState(false), [scanError, setScanError] = useState("")
   const [notice, setNotice] = useState("")
-  const enrollFace = async (image: string) => {
+  const [scanDone, setScanDone] = useState(false)
+  const enrollFace = async (image: string, images?: string[]) => {
     if (!scan) return
     setScanBusy(true); setScanError("")
-    const r = await call("face/enroll", { userId: scan.id, image })
+    const r = await call("face/enroll", { userId: scan.id, image, images })
     setScanBusy(false)
     if (!r.ok) { setScanError(r.message || "Erreur."); return }
-    setNotice(`Face ID enregistré pour ${scan.name}.`); setScan(null); setSecret(null); load()
+    setScanDone(true)
+    setTimeout(() => { setScanDone(false); setNotice(`Face ID enregistré pour ${scan.name}.`); setScan(null); setSecret(null); load() }, 1500)
   }
+  const probeFace = async (image: string) => { const r = await call("face/probe", { image }); return r.ok ? r : null }
 
   const load = useCallback(async () => {
     const r = await call("overview")
@@ -263,7 +266,7 @@ export default function CongesPage() {
         </div>
       )}
 
-      {scan && <FaceCamera label={`Face ID · ${scan.name}`} title="Scanner le visage de l'employé" hint="Tournez la caméra vers l'employé : visage dans le cercle." cta="Scanner le visage" busy={scanBusy} error={scanError} onShot={enrollFace} onClose={() => setScan(null)} />}
+      {scan && <FaceCamera label={`Face ID · ${scan.name}`} title="Scanner le visage de l'employé" hint="Tournez la caméra vers l'employé : son visage dans le cercle, puis qu'il fasse un cercle avec la tête." busy={scanBusy} error={scanError} done={scanDone} onShot={enrollFace} onClose={() => setScan(null)} probe={probeFace} />}
 
       {secret && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0c241d]/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">

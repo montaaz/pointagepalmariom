@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentAdmin, openAdminSession, closeAdminSession, sameOrigin,
-  hashPassword, tempPassword, faceSignature, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
+  hashPassword, tempPassword, faceSignatureMany, faceProbe, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
   DEFAULT_LEAVE_DAYS_KEY, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
@@ -47,7 +47,7 @@ const ROUTE_PAGES: [RegExp, string[], string[]][] = [
   [/^planning(\/|$)/, ["planning_excel"], ["planning_excel"]],
   [/^forecast(\/|$)/, ["rapport", "payroll", "fiche_payroll", "finance"], ["rapport"]],
   [/^report(\.xlsx)?$/, ["rapport"], ["rapport"]],
-  [/^(overview|accounts|accounts\/scope|access|access\/remove|entitlement|face\/reset|face\/enroll|leaves(\/.*)?)$/, ["conges"], ["conges"]],
+  [/^(overview|accounts|accounts\/scope|access|access\/remove|entitlement|face\/reset|face\/enroll|face\/probe|leaves(\/.*)?)$/, ["conges"], ["conges"]],
 ]
 async function pageClosed(admin: { username: string; role: string }, route: string, write: boolean) {
   if (admin.role === "admin") return false
@@ -302,6 +302,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       await pool.query(`DELETE FROM public.employee_sessions WHERE user_id = $1 AND kind = 'device'`, [user.id])
       return json({ ok: true })
     }
+    if (route === "face/probe") {
+      try { return json({ ok: true, ...(await faceProbe(body.image)) }) } catch (e) {
+        if (e instanceof FaceError) return fail(e.message, 422)
+        throw e
+      }
+    }
     if (route === "face/enroll") {
       // The manager scans the employee's face (the employee is in front of him).
       const user = await needUser()
@@ -309,7 +315,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const acc = await pool.query(`SELECT 1 FROM public.employee_accounts WHERE user_id = $1`, [user.id])
       if (!acc.rows.length) return fail("Créez d'abord l'accès de cet employé.", 409)
       let vec: number[]
-      try { vec = await faceSignature(body.image) } catch (e) {
+      try { vec = await faceSignatureMany(body.images, body.image) } catch (e) {
         if (e instanceof FaceError) return fail(e.message, 422)
         throw e
       }
