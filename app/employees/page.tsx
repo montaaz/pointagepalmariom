@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
-import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy } from "lucide-react"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useState, useMemo, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { cn } from "@/lib/utils"
 import { Switch } from "@/components/ui/switch"
+import { TeamBoard, SelectionDock, MoveDialog } from "@/components/team-board"
 
 // Define query to fetch all users and their status
 // Added base_salary to the query
@@ -94,6 +95,12 @@ const UPDATE_USER = gql`
       username
       departement
     }
+  }
+`
+
+const SET_DEPARTMENT = gql`
+  mutation SetDepartment($userIds: [ID!]!, $departement: String!) {
+    setDepartment(userIds: $userIds, departement: $departement)
   }
 `
 
@@ -686,9 +693,48 @@ function EmployeesContent() {
   }
 
   const [localBlocking, setLocalBlocking] = useState<Record<string, boolean>>({})
-  const [view, setViewState] = useState<"cards" | "list">("cards")
-  useEffect(() => { if (localStorage.getItem("bey_employees_view") === "list") setViewState("list") }, [])
-  const setView = (v: "cards" | "list") => { setViewState(v); localStorage.setItem("bey_employees_view", v) }
+  const [view, setViewState] = useState<"cards" | "list" | "team">("cards")
+  useEffect(() => { const v = localStorage.getItem("bey_employees_view"); if (v === "list" || v === "team") setViewState(v) }, [])
+  const setView = (v: "cards" | "list" | "team") => { setViewState(v); localStorage.setItem("bey_employees_view", v) }
+
+  // Multiple selection → one team for all (every view).
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [moved, setMoved] = useState<Set<string>>(new Set())
+  const [showMove, setShowMove] = useState(false)
+  const lastPick = useRef<string | null>(null)
+  const [setDepartmentMut] = useMutation(SET_DEPARTMENT)
+  const canMoveTeams = currentUser?.role === "admin" || currentUser?.role === "manager"
+  const boardTeams = useMemo(() => {
+    const list = [...formDepartments]
+    if (employees.some((e: any) => e.department === "Non assigné")) list.push("Non assigné")
+    return list
+  }, [formDepartments, employees])
+  const pick = (id: string, range: boolean, order: string[]) => {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (range && lastPick.current && order.includes(lastPick.current) && order.includes(id)) {
+        const [a, b] = [order.indexOf(lastPick.current), order.indexOf(id)].sort((x, y) => x - y)
+        order.slice(a, b + 1).forEach((x) => next.add(x))
+      } else if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    lastPick.current = id
+  }
+  const pickMany = (ids: string[], on: boolean) => setPicked((prev) => { const next = new Set(prev); ids.forEach((x) => on ? next.add(x) : next.delete(x)); return next })
+  const moveTeam = async (ids: string[], team: string) => {
+    if (!ids.length) return
+    const r = await setDepartmentMut({ variables: { userIds: ids, departement: team } })
+    await refetch()
+    setPicked(new Set()); setMoved(new Set(ids))
+    setTimeout(() => setMoved(new Set()), 1800)
+    return r
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !showMove && !showAddDialog && !showEditDialog && !showProfileDialog) setPicked(new Set()) }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [showMove, showAddDialog, showEditDialog, showProfileDialog])
 
   if (loading) return <div className="flex h-screen items-center justify-center bg-[#f4f8f5]">Chargement des employés...</div>;
   if (error) return <div className="flex h-screen items-center justify-center bg-[#f4f8f5]">Erreur de chargement</div>;
@@ -752,6 +798,7 @@ function EmployeesContent() {
             <div className="em-view" role="group" aria-label="Affichage">
               <button type="button" className={view === "cards" ? "on" : ""} onClick={() => setView("cards")} title="Cartes" aria-label="Afficher en cartes" aria-pressed={view === "cards"}><LayoutGrid /></button>
               <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")} title="Liste" aria-label="Afficher en liste" aria-pressed={view === "list"}><Rows3 /></button>
+              <button type="button" className={view === "team" ? "on" : ""} onClick={() => setView("team")} title="Équipes" aria-label="Afficher par équipes" aria-pressed={view === "team"}><Network /></button>
             </div>
           </div>
 
@@ -766,13 +813,14 @@ function EmployeesContent() {
 
           {view === "list" && filteredEmployees.length > 0 && (
             <div className="em-list">
-              <div className="em-row em-rhead"><span>Employé</span><span>Téléphone</span><span>CNSS</span><span>ID pointeuse</span><span>Salaire</span><span>Accès</span><span /></div>
+              <div className="em-row em-rhead"><span className="who">{canMoveTeams && (() => { const ids = filteredEmployees.map((e: any) => e.id); const all = ids.length > 0 && ids.every((id: string) => picked.has(id)); return <button type="button" className={cn("em-pick", all && "on")} aria-pressed={all} onClick={() => pickMany(ids, !all)} title={all ? "Tout désélectionner" : "Tout sélectionner"} aria-label="Tout sélectionner"><Check /></button> })()}Employé</span><span>Téléphone</span><span>CNSS</span><span>ID pointeuse</span><span>Salaire</span><span>Accès</span><span /></div>
               {filteredEmployees.map((employee: any) => {
                 const blocked = localBlocking[employee.id] !== undefined ? localBlocking[employee.id] : employee.is_blocked
                 const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
                 return (
-                  <div key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-row", blocked && "off")}>
+                  <div key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-row", blocked && "off", picked.has(employee.id) && "picked", moved.has(employee.id) && "moved")}>
                     <span className="who">
+                      {canMoveTeams && <button type="button" className={cn("em-pick", picked.has(employee.id) && "on")} aria-pressed={picked.has(employee.id)} onClick={(ev) => pick(employee.id, ev.shiftKey, filteredEmployees.map((x: any) => x.id))} aria-label={`Sélectionner ${employee.name}`}><Check /></button>}
                       <span className="em-ava sm">{employee.photo ? <img src={employee.photo} alt="" /> : <span>{employee.name?.charAt(0)}</span>}{employee.status === "IN" && <i title="Présent maintenant" />}</span>
                       <span className="nm"><b title={employee.name}>{employee.name}</b><small>{employee.department}</small></span>
                     </span>
@@ -791,14 +839,24 @@ function EmployeesContent() {
             </div>
           )}
 
+          {view === "team" && (
+            <TeamBoard employees={filteredEmployees} departments={boardTeams} picked={picked} moved={moved} canMove={canMoveTeams}
+              onPick={pick} onPickMany={pickMany}
+              onMove={async (ids, team) => { try { await moveTeam(ids, team) } catch (e: any) { alert(e?.message || "Erreur lors du changement d'équipe.") } }}
+              onOpen={(id) => { const e = employees.find((x: any) => x.id === id); if (e) handleViewProfile(e) }} />
+          )}
+
           <div className="em-grid" hidden={view !== "cards"}>
             {view === "cards" && filteredEmployees.map((employee: any) => {
               const blocked = localBlocking[employee.id] !== undefined ? localBlocking[employee.id] : employee.is_blocked
               const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
               return (
-                <article key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-card", blocked && "off")}>
+                <article key={employee.id} id={`employee-card-${employee.id}`} className={cn("em-card", blocked && "off", picked.has(employee.id) && "picked", moved.has(employee.id) && "moved")}>
                   <div className="em-band">
-                    <RoleBadge role={employee.role} />
+                    <span className="em-bandl">
+                      {canMoveTeams && <button type="button" className={cn("em-pick dark", picked.has(employee.id) && "on")} aria-pressed={picked.has(employee.id)} onClick={(ev) => pick(employee.id, ev.shiftKey, filteredEmployees.map((x: any) => x.id))} aria-label={`Sélectionner ${employee.name}`}><Check /></button>}
+                      <RoleBadge role={employee.role} />
+                    </span>
                     <label className="em-access" title={blocked ? "Accès bloqué" : "Accès autorisé"}>
                       <span>{blocked ? "Bloqué" : "Accès"}</span>
                       <Switch
@@ -843,8 +901,13 @@ function EmployeesContent() {
             })}
           </div>
 
+          {canMoveTeams && !showMove && <SelectionDock picked={picked} employees={employees} total={filteredEmployees.length}
+            onAll={() => pickMany(filteredEmployees.map((e: any) => e.id), true)} onClear={() => setPicked(new Set())} onMove={() => setShowMove(true)} />}
+          <MoveDialog open={showMove} employees={employees.filter((e: any) => picked.has(e.id))} departments={boardTeams}
+            onClose={() => setShowMove(false)} onMove={async (ids, team) => { await moveTeam(ids, team) }} />
+
           {/* Empty State */}
-          {filteredEmployees.length === 0 && (
+          {filteredEmployees.length === 0 && view !== "team" && (
             <div className="em-empty">
               <span><Search /></span>
               <h3>Aucun employé trouvé</h3>
@@ -1836,5 +1899,18 @@ const EM_CSS = `
 }
 @media (max-width:380px){.pf-grid{grid-template-columns:1fr}.pf-today b{font-size:16px}.pf-photo{width:80px;height:80px}.pf-cn{font-size:17px}}
 @media (prefers-reduced-motion:reduce){.pf *,.pf-card{animation:none!important;transition:none!important}}
+.em-pick{flex:none;width:24px;height:24px;border-radius:8px;border:1.5px solid #b9cfc4;background:#fff;color:transparent;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:all .18s var(--spring-bouncy,ease)}
+.em-pick svg{width:15px;height:15px;stroke-width:3}
+.em-pick:hover{border-color:#12a86a}
+.em-pick.on{background:linear-gradient(155deg,#12a86a,#0a6a45);border-color:#0a6a45;color:#fff;transform:scale(1.08);box-shadow:0 6px 14px -6px rgba(10,106,69,.8)}
+.em-pick.dark{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.45);backdrop-filter:blur(4px)}
+.em-pick.dark.on{background:#e9c877;border-color:#e9c877;color:#052a1c}
+.em-rhead .who{gap:10px}
+.em-bandl{display:flex;align-items:center;gap:8px;min-width:0}
+.em-row.picked{background:linear-gradient(90deg,#e6f6ed,#f5fbf8)!important;box-shadow:inset 3px 0 0 #12a86a}
+.em-card.picked{border-color:#12a86a;box-shadow:0 0 0 2px #12a86a,0 24px 44px -30px rgba(10,106,69,.9);transform:translateY(-2px)}
+.em-row.moved,.em-card.moved{animation:emMoved 1.6s var(--spring-bouncy,ease) both}
+@keyframes emMoved{0%{box-shadow:0 0 0 0 rgba(18,168,106,.5)}30%{box-shadow:0 0 0 6px rgba(18,168,106,.25)}100%{box-shadow:0 0 0 0 transparent}}
+.em:has(.tb-dock){padding-bottom:110px}
 @media (prefers-reduced-motion:reduce){.em-kpi>span.live i{animation:none}.em-card{transition:none}}
 `

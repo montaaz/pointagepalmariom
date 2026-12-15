@@ -331,6 +331,7 @@ const typeDefs = `#graphql
     updateUserSchedule(userId: ID!, schedule: ScheduleInput!): UserSchedule
     addUser(input: UserInput!): User
     updateUser(id: ID!, input: UserInput!): User
+    setDepartment(userIds: [ID!]!, departement: String!): Int
     toggleUserBlock(userId: ID!, isBlocked: Boolean!): User
     updateUserPermissions(userId: ID!, permissions: String!): User
     deleteUser(id: ID!): Boolean
@@ -3143,6 +3144,23 @@ const resolvers: any = {
       invalidateCache();
       return { ...updatedUser, is_blocked: !!updatedUser.is_blocked };
     },
+    setDepartment: async (_: any, { userIds, departement }: { userIds: string[], departement: string }, context: any) => {
+      // Moves several employees into one team at once (page Employés, multiple selection).
+      const ids = Array.from(new Set((userIds || []).map((x) => Number(x)))).filter((n) => Number.isInteger(n) && n > 0);
+      if (!ids.length || ids.length > 1000) throw refuse("Sélection invalide.", "BAD_USER_INPUT");
+      let team = String(departement || "").replace(/\s+/g, " ").trim();
+      if (team === "Non assigné") team = "";
+      if (team.length > 60) throw refuse("Nom d'équipe trop long (60 caractères au plus).", "BAD_USER_INPUT");
+      const res = await pool.query(
+        `UPDATE public.users SET "département" = $2 WHERE id = ANY($1::int[]) AND COALESCE("département", '') <> $2 RETURNING username`, [ids, team]);
+      if (res.rows.length) {
+        const names = res.rows.map((r: any) => r.username);
+        const list = names.length > 6 ? `${names.slice(0, 6).join(", ")} et ${names.length - 6} autres` : names.join(", ");
+        await createNotification('system', "Action Administrative: Équipe modifiée", `${names.length} employé(s) déplacé(s) vers « ${team || "Non assigné"} » : ${list}.`, null, context.userDone, '/employees');
+        invalidateCache();
+      }
+      return res.rows.length;
+    },
     toggleUserBlock: async (_: any, { userId, isBlocked }: { userId: string, isBlocked: boolean }, context: any) => {
       const res = await pool.query(
         `UPDATE public.users SET is_blocked = $2 WHERE id = $1 RETURNING *`,
@@ -4556,7 +4574,7 @@ const RIGHTS: Record<string, [string, string][]> = {
   // refused when EVERY listed switch is off
   pardonLate: [["attendance", "pardon"]],
   addUser: [["employees", "add_employee"]],
-  updateUser: [["sidebar", "employees"]], toggleUserBlock: [["sidebar", "employees"]], uploadCinCard: [["sidebar", "employees"]],
+  updateUser: [["sidebar", "employees"]], setDepartment: [["sidebar", "employees"]], toggleUserBlock: [["sidebar", "employees"]], uploadCinCard: [["sidebar", "employees"]],
   updateUserSchedule: [["sidebar", "calendar"], ["sidebar", "schedule"]],
   addDoublage: [["payroll", "action_doublage"]],
   updatePayrollRecord: [["sidebar", "payroll"], ["sidebar", "fiche_payroll"]],
@@ -4634,6 +4652,7 @@ const guard = (kind: "Query" | "Mutation") => {
           const line = await pool.query(`SELECT user_id FROM public."${table}" WHERE id = $1`, [args.id]).catch(() => ({ rows: [] as any[] }));
           if (line.rows[0] && !access.ids.has(String(line.rows[0].user_id))) throw refuse("Cet employé ne fait pas partie de vos équipes.", "FORBIDDEN");
         }
+        if (access.ids && name === "setDepartment" && (args?.userIds || []).some((x: any) => !access.ids!.has(String(x)))) throw refuse("Cet employé ne fait pas partie de vos équipes.", "FORBIDDEN");
         if (access.ids) {
           const target = EMPLOYEE_ARG.has(name) ? (args?.user_id ?? args?.userId) : name === "updateUser" ? args?.id : undefined;
           if (target !== undefined && target !== null && !access.ids.has(String(target))) {
