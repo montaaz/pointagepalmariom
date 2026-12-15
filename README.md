@@ -1,6 +1,6 @@
-# Palmariom Holding — Gestion des Employés
+# Palmarium Holding — Gestion des Employés
 
-Plateforme RH (pointage, planning, paie, avances) pour Palmariom Holding.
+Plateforme RH (pointage, planning, paie, avances) pour Palmarium Holding.
 
 ## Installation sur un serveur (production)
 

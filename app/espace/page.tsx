@@ -231,7 +231,7 @@ function Login({ device, onDone }: { device: { name: string } | null; onDone: ()
         <div className="relative z-10 mx-auto max-w-md">
           <div className="flex items-center gap-3">
             <div className="rounded-2xl bg-white p-1.5 shadow-lg"><Image src="/images/logo.svg" alt="" width={40} height={40} /></div>
-            <div><p className="text-[11px] font-bold uppercase tracking-[.25em] text-[#e6cf7a]">Palmariom Holding</p><p className="text-sm text-white/70">Espace employé</p></div>
+            <div><p className="text-[11px] font-bold uppercase tracking-[.25em] text-[#e6cf7a]">Palmarium Holding</p><p className="text-sm text-white/70">Espace employé</p></div>
           </div>
           <h1 className="mt-10 text-3xl font-bold leading-tight">{device ? `Bonjour ${device.name},` : "Bienvenue,"}<br /><span className="text-[#e6cf7a]">votre travail en un coup d'œil.</span></h1>
           <p className="mt-3 text-sm text-white/70">Présences du mois, planning et demandes de congé.</p>

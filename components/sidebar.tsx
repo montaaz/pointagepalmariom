@@ -136,14 +136,14 @@ export function Sidebar() {
     <>
       <div className="glass-bar fixed left-0 right-0 top-0 z-50 flex h-20 items-center justify-between px-4 sm:px-6 lg:hidden print:hidden">
         <Link href="/" className="flex items-center gap-3 min-w-0">
-          <Image src="/images/logo.svg" alt="Palmariom Holding Logo" width={44} height={44} className="rounded-full shrink-0" />
+          <Image src="/images/logo.svg" alt="Palmarium Holding Logo" width={44} height={44} className="rounded-full shrink-0" />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-base font-semibold tracking-tight text-[#12332a] truncate">
                 {currentPageName}
               </span>
             </div>
-            <span className="text-xs text-[#1f6f54] font-medium uppercase tracking-wider">Palmariom <span className="text-[10px] opacity-50">Holding</span></span>
+            <span className="text-xs text-[#1f6f54] font-medium uppercase tracking-wider">Palmarium <span className="text-[10px] opacity-50">Holding</span></span>
           </div>
         </Link>
         <button
@@ -203,7 +203,7 @@ export function Sidebar() {
                   <div className="h-full w-full rounded-full bg-white flex items-center justify-center overflow-hidden">
                     <Image
                       src="/images/logo.svg"
-                      alt="Palmariom Holding Logo"
+                      alt="Palmarium Holding Logo"
                       width={80}
                       height={80}
                       className="rounded-full object-cover"
@@ -215,7 +215,7 @@ export function Sidebar() {
                   isReduced ? "lg:hidden" : "flex"
                 )}>
                   <span className="font-[family-name:var(--font-heading)] text-base font-semibold tracking-tight text-[#12332a] leading-tight">
-                    Palmariom
+                    Palmarium
                   </span>
                   <span className="text-[11px] text-[#4d665d] font-medium">Holding · RH</span>
                 </div>

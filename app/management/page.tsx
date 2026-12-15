@@ -670,7 +670,7 @@ export default function ManagementPage() {
                                         <Input
                                             value={editUsername}
                                             onChange={(e) => setEditUsername(e.target.value)}
-                                            placeholder="Ex: admin_palmariom"
+                                            placeholder="Ex: admin_palmarium"
                                             autoComplete="off"
                                             className="bg-white border-[#b9cfc4]/30 h-11 font-bold text-[#12332a] focus:ring-2 focus:ring-[#1f6f54]/20"
                                             disabled={!isAddMode}

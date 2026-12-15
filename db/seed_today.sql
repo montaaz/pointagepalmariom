@@ -1,5 +1,5 @@
 -- =====================================================================
--- Palmariom Holding — DEMO top-up: brings the fake fingerprint punches
+-- Palmarium Holding — DEMO top-up: brings the fake fingerprint punches
 -- up to "now" without touching what is already there.
 --   psql -h localhost -U postgres -d palmariom -f db/seed_today.sql
 --   db/sync_demo.sh          # so the API recomputes presence / payroll

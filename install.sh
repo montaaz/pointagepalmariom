@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Palmariom Holding — Pointage & RH : installateur complet
+#  Palmarium Holding — Pointage & RH : installateur complet
 #  Pour un serveur Ubuntu 22.04 / 24.04 ou Debian 12 neuf.
 #
 #  Installe : PostgreSQL 18, Node.js 22, PM2, l'application (Next.js), le
@@ -118,7 +118,7 @@ case "$DB_BACKUP" in *.enc)
   fi
 esac
 
-echo "${c_b}Installation de Pointage Palmariom sur ${PRETTY_NAME}${c_0}"
+echo "${c_b}Installation de Pointage Palmarium sur ${PRETTY_NAME}${c_0}"
 echo "  Dossier : $INSTALL_DIR   Domaine : ${DOMAIN:-aucun (http://IP)}   Sauvegarde : ${DB_BACKUP:+${DB_BACKUP##*/}}${DB_BACKUP:-aucune}"
 
 # ------------------------------------------------------------ 1. paquets ---

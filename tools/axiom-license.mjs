@@ -6,7 +6,7 @@
  *       Creates the signing key pair. The private key goes to
  *       ~/.axiomtech/license-private.pem, the public key to lib/license-public-key.ts.
  *
- *   node tools/axiom-license.mjs issue --client "Palmariom Holding" --install <installation-id> \
+ *   node tools/axiom-license.mjs issue --client "Palmarium Holding" --install <installation-id> \
  *        --modules payroll,finance [--months 12] [--employees 50] [--out file.axmod]
  *       Signs a module file. --months 0 = perpetual. --install "*" = any installation.
  *

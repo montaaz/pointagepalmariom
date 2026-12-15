@@ -1201,7 +1201,7 @@ function EmployeeProfile({ e, seeSalary, cin, loadingCin, onClose, onEdit, onVie
         <div className="pf-tilt" ref={tilt} onPointerMove={move} onPointerLeave={leave}>
           <div className="pf-card">
             <div className="pf-ct">
-              <b>PALMARIOM</b>
+              <b>PALMARIUM</b>
               <span className={cn("pf-live", present && "in")}><i />{present ? "En poste" : "Hors poste"}</span>
             </div>
             <div className="pf-photo">{e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}</div>

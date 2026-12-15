@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* Light cream background with palm-green/gold accents — Palmariom Holding palette (palm green + gold) */
+  /* Light cream background with palm-green/gold accents — Palmarium Holding palette (palm green + gold) */
   --background: #f4f8f5;
   --foreground: #12332a;
   --card: #ffffff;
@@ -383,7 +383,7 @@ html, body {
 
 
 
-/* ───────── Palmariom admin: one look for every page (same as the planning page) ─────────
+/* ───────── Palmarium admin: one look for every page (same as the planning page) ─────────
    Plain CSS outside the Tailwind layers, so it wins over the utility classes of each page.
    Scope: the pages that have the side menu. The employee space and the sign-in page are not touched. */
 @media screen {
@@ -416,7 +416,7 @@ html, body {
   :is(.glass-sidebar, .glass-bar) ~ main select:not(.pg-sel) { border-radius: 12px; border-color: #c9dad1; }
 }
 
-/* ───────── Palmariom admin, second layer: emerald & gold finish on every page ─────────
+/* ───────── Palmarium admin, second layer: emerald & gold finish on every page ─────────
    Same rules as above: plain CSS outside the Tailwind layers, only where the side menu is. */
 ::selection { background: #bdf0d5; color: #052a1c; }
 @media screen {

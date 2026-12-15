@@ -113,7 +113,7 @@ export default function CalendarPage() {
   if (loading) return (
     <div className="flex h-screen flex-col items-center justify-center bg-[#fbfbfb] gap-4">
       <div className="h-12 w-12 border-4 border-[#1f6f54]/20 border-t-[#1f6f54] rounded-full animate-spin" />
-      <span className="text-[#1f6f54] font-bold animate-pulse">Palmariom Intelligence...</span>
+      <span className="text-[#1f6f54] font-bold animate-pulse">Palmarium Intelligence...</span>
     </div>
   )
 
@@ -139,7 +139,7 @@ export default function CalendarPage() {
                 </div>
                 <div>
                   <h1 className="text-xl lg:text-4xl font-black text-[#12332a] tracking-tight leading-none">
-                    <span className="xs:inline hidden">Planning </span><span className="text-[#1f6f54]">Palmariom</span>
+                    <span className="xs:inline hidden">Planning </span><span className="text-[#1f6f54]">Palmarium</span>
                   </h1>
                   <div className="flex items-center gap-2 mt-0.5 lg:mt-2">
                     <Clock className="h-3 w-3 lg:h-4 lg:w-4 text-[#1f6f54]/40" />
@@ -152,7 +152,7 @@ export default function CalendarPage() {
 
               <div className="flex-1 flex items-center justify-between lg:justify-end gap-2">
                 <div className="lg:hidden flex flex-col">
-                  <h1 className="text-lg font-black text-[#1f6f54] leading-tight">Palmariom</h1>
+                  <h1 className="text-lg font-black text-[#1f6f54] leading-tight">Palmarium</h1>
                   <p className="text-[9px] uppercase font-bold text-[#1f6f54]/40 tracking-tighter">Planning</p>
                 </div>
                 {/* View Switchers */}
@@ -491,7 +491,7 @@ export default function CalendarPage() {
           <Card className="bg-[#0c241d] p-8 lg:p-16 rounded-[2.5rem] lg:rounded-[5rem] text-white shadow-[0_50px_100px_-20px_rgba(0,0,0,0.4)] relative overflow-hidden group">
             <div className="relative z-10 flex flex-col items-center text-center gap-10">
               <div className="space-y-3">
-                <h4 className="text-3xl lg:text-5xl font-black uppercase tracking-tighter">Légende Officielle Palmariom</h4>
+                <h4 className="text-3xl lg:text-5xl font-black uppercase tracking-tighter">Légende Officielle Palmarium</h4>
                 <div className="h-1 w-24 bg-[#1f6f54] mx-auto rounded-full" />
               </div>
 

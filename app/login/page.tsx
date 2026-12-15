@@ -94,7 +94,7 @@ export default function LoginPage() {
       <aside className="lg-hero">
         <div className="lg-brand">
           <span className="lg-logo"><Image src="/images/logo.svg" alt="" width={52} height={52} /></span>
-          <div><b>Palmariom Holding</b><small>Gestion des employés</small></div>
+          <div><b>Palmarium Holding</b><small>Gestion des employés</small></div>
         </div>
         <div className="lg-pitch">
           <p className="lg-eye">Espace de gestion</p>

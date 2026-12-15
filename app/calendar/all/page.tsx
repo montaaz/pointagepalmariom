@@ -385,7 +385,7 @@ export default function AllSchedulesPlacementPage() {
     if (loading) return (
         <div className="flex h-screen flex-col items-center justify-center bg-[#fbfbfb] gap-4 text-[#1f6f54]">
             <Loader2 className="h-10 w-10 animate-spin" />
-            <span className="font-black animate-pulse uppercase text-[10px] tracking-widest">Initialisation Palmariom...</span>
+            <span className="font-black animate-pulse uppercase text-[10px] tracking-widest">Initialisation Palmarium...</span>
         </div>
     )
 

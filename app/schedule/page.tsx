@@ -211,7 +211,7 @@ export default function SchedulePage() {
               <div>
                 <p className="pa-eyebrow">Planning</p>
                 <h1 className="font-[family-name:var(--font-heading)] text-xl sm:text-3xl font-bold text-[#1f6f54]">
-                  Planning <span className="text-[#12332a]">Palmariom</span>
+                  Planning <span className="text-[#12332a]">Palmarium</span>
                 </h1>
                 <p className="text-[10px] sm:text-base text-[#4d665d] font-medium lg:font-normal">
                   Gestion des Horaires Professionnels
@@ -221,7 +221,7 @@ export default function SchedulePage() {
 
             <div className="flex-1 flex items-center justify-between lg:justify-end gap-2">
               <div className="lg:hidden flex flex-col">
-                <h1 className="text-lg font-black text-[#1f6f54] leading-tight">Palmariom</h1>
+                <h1 className="text-lg font-black text-[#1f6f54] leading-tight">Palmarium</h1>
                 <p className="text-[9px] uppercase font-bold text-[#1f6f54]/40 tracking-tighter">Planning</p>
               </div>
               <div className="flex p-0.5 bg-[#e9f1ec] rounded-lg lg:rounded-2xl border border-[#b9cfc4]/20">

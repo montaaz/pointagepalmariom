@@ -256,7 +256,7 @@ export default function FinancePage() {
 
         doc.setFontSize(16)
         doc.setTextColor(31, 111, 84)
-        doc.text("Palmariom Holding — Rapport de Paie", 14, 16)
+        doc.text("Palmarium Holding — Rapport de Paie", 14, 16)
         doc.setFontSize(10)
         doc.setTextColor(18, 51, 42)
         doc.text(`Mois: ${monthLabel}`, 14, 23)

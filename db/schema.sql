@@ -1,5 +1,5 @@
 -- =====================================================================
--- Palmariom Holding — schema (idempotent: safe to re-run)
+-- Palmarium Holding — schema (idempotent: safe to re-run)
 --   psql -h localhost -U postgres -d palmariom -f db/schema.sql
 --
 -- Conventions: id SERIAL PRIMARY KEY, child rows reference users(id)

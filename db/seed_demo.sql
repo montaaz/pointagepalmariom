@@ -1,5 +1,5 @@
 -- =====================================================================
--- Palmariom Holding — DEMO data (fake employees + fingerprint punches
+-- Palmarium Holding — DEMO data (fake employees + fingerprint punches
 -- for the current month, from the 1st up to now).
 --   psql -h localhost -U postgres -d palmariom -f db/seed_demo.sql
 -- Refuses to run if employees already exist. To wipe: db/reset_demo.sql
@@ -18,20 +18,20 @@ SELECT setseed(0.42);
 -- ------------------------------------------------------------ employees
 INSERT INTO public.users (username, role, status, zktime_id, "département", cin, cnss, phone, email, base_salary, nbmonth, is_fixed)
 VALUES
- ('Ahmed Ben Salah',    'user',    'Active',  1, 'Direction',            '09812345', '12345678-01', '20111222', 'ahmed.bensalah@palmariom.demo',   3200, 26, TRUE),
- ('Sarra Trabelsi',     'manager', 'Active',  2, 'Ressources Humaines',  '09823456', '12345678-02', '22333444', 'sarra.trabelsi@palmariom.demo',   2400, 26, TRUE),
- ('Mohamed Gharbi',     'user',    'Active',  3, 'Finance',              '09834567', '12345678-03', '23444555', 'mohamed.gharbi@palmariom.demo',   2100, 26, TRUE),
- ('Ines Jaziri',        'user',    'Active',  4, 'Finance',              '09845678', '12345678-04', '24555666', 'ines.jaziri@palmariom.demo',      1900, 26, TRUE),
- ('Youssef Hammami',    'user',    'Active',  5, 'Commercial',           '09856789', '12345678-05', '25666777', 'youssef.hammami@palmariom.demo',  1700, 26, FALSE),
- ('Amira Chebbi',       'user',    'Active',  6, 'Commercial',           '09867890', NULL,          '26777888', 'amira.chebbi@palmariom.demo',     1650, 26, FALSE),
- ('Karim Bouazizi',     'user',    'Active',  7, 'Commercial',           '09878901', '12345678-07', '27888999', 'karim.bouazizi@palmariom.demo',   1600, 26, FALSE),
- ('Nour Mansouri',      'user',    'Active',  8, 'Logistique',           '09889012', '12345678-08', '28999000', 'nour.mansouri@palmariom.demo',    1400, 26, FALSE),
- ('Hatem Khelifi',      'user',    'Active',  9, 'Logistique',           '09890123', NULL,          '29000111', 'hatem.khelifi@palmariom.demo',    1350, 26, FALSE),
- ('Rim Sassi',          'user',    'Active', 10, 'Logistique',           '09801234', '12345678-10', '50111222', 'rim.sassi@palmariom.demo',        1300, 26, FALSE),
- ('Walid Dridi',        'user',    'Active', 11, 'Sécurité',             '09811111', '12345678-11', '52222333', 'walid.dridi@palmariom.demo',      1200, 30, FALSE),
- ('Fares Mejri',        'user',    'Active', 12, 'Sécurité',             '09822222', NULL,          '53333444', 'fares.mejri@palmariom.demo',      1200, 30, FALSE),
- ('Salma Ayari',        'user',    'Active', 13, 'Accueil',              '09833333', '12345678-13', '54444555', 'salma.ayari@palmariom.demo',      1250, 26, FALSE),
- ('Bilel Zouari',       'user',    'Active', 14, 'Maintenance',          '09844444', '12345678-14', '55555666', 'bilel.zouari@palmariom.demo',     1450, 26, FALSE);
+ ('Ahmed Ben Salah',    'user',    'Active',  1, 'Direction',            '09812345', '12345678-01', '20111222', 'ahmed.bensalah@palmarium.demo',   3200, 26, TRUE),
+ ('Sarra Trabelsi',     'manager', 'Active',  2, 'Ressources Humaines',  '09823456', '12345678-02', '22333444', 'sarra.trabelsi@palmarium.demo',   2400, 26, TRUE),
+ ('Mohamed Gharbi',     'user',    'Active',  3, 'Finance',              '09834567', '12345678-03', '23444555', 'mohamed.gharbi@palmarium.demo',   2100, 26, TRUE),
+ ('Ines Jaziri',        'user',    'Active',  4, 'Finance',              '09845678', '12345678-04', '24555666', 'ines.jaziri@palmarium.demo',      1900, 26, TRUE),
+ ('Youssef Hammami',    'user',    'Active',  5, 'Commercial',           '09856789', '12345678-05', '25666777', 'youssef.hammami@palmarium.demo',  1700, 26, FALSE),
+ ('Amira Chebbi',       'user',    'Active',  6, 'Commercial',           '09867890', NULL,          '26777888', 'amira.chebbi@palmarium.demo',     1650, 26, FALSE),
+ ('Karim Bouazizi',     'user',    'Active',  7, 'Commercial',           '09878901', '12345678-07', '27888999', 'karim.bouazizi@palmarium.demo',   1600, 26, FALSE),
+ ('Nour Mansouri',      'user',    'Active',  8, 'Logistique',           '09889012', '12345678-08', '28999000', 'nour.mansouri@palmarium.demo',    1400, 26, FALSE),
+ ('Hatem Khelifi',      'user',    'Active',  9, 'Logistique',           '09890123', NULL,          '29000111', 'hatem.khelifi@palmarium.demo',    1350, 26, FALSE),
+ ('Rim Sassi',          'user',    'Active', 10, 'Logistique',           '09801234', '12345678-10', '50111222', 'rim.sassi@palmarium.demo',        1300, 26, FALSE),
+ ('Walid Dridi',        'user',    'Active', 11, 'Sécurité',             '09811111', '12345678-11', '52222333', 'walid.dridi@palmarium.demo',      1200, 30, FALSE),
+ ('Fares Mejri',        'user',    'Active', 12, 'Sécurité',             '09822222', NULL,          '53333444', 'fares.mejri@palmarium.demo',      1200, 30, FALSE),
+ ('Salma Ayari',        'user',    'Active', 13, 'Accueil',              '09833333', '12345678-13', '54444555', 'salma.ayari@palmarium.demo',      1250, 26, FALSE),
+ ('Bilel Zouari',       'user',    'Active', 14, 'Maintenance',          '09844444', '12345678-14', '55555666', 'bilel.zouari@palmarium.demo',     1450, 26, FALSE);
 
 -- ------------------------------------------------------------ schedules
 -- Fixed office hours (08:00-17:00, Sunday off) for Direction / RH / Finance.

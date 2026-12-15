@@ -9,8 +9,8 @@ import { GeistSans } from "geist/font/sans"
 // The app uses CSS variables and Tailwind's `font-sans` as a safe fallback.
 
 export const metadata: Metadata = {
-  title: "Palmariom Holding — Gestion des Employés",
-  description: "Palmariom Holding — Plateforme de Gestion des Employés",
+  title: "Palmarium Holding — Gestion des Employés",
+  description: "Palmarium Holding — Plateforme de Gestion des Employés",
   icons: {
     icon: "/images/logo.svg",
     apple: "/images/logo.svg",
