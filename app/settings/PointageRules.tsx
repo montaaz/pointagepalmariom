@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AlarmClock, BadgeDollarSign, CalendarClock, ChefHat, Hourglass, Moon, RotateCcw, Save, UserX } from "lucide-react"
+import { AlarmClock, BadgeDollarSign, CalendarClock, Hourglass, Moon, RotateCcw, Save, UserX } from "lucide-react"
 import { askConfirm, notify } from "@/components/nice-dialogs"
 
 type Rules = {
@@ -128,11 +128,6 @@ export function PointageRules() {
           text={rules.legacyModes.on
             ? <>Le Calendrier propose encore les modes « Normal » (matin 07:00 / soir 16:00) et « Coupure » (4 pointages par jour).</>
             : <>Le Calendrier ne propose plus de choix de mode : les heures viennent du planning, jour par jour.</>} />
-
-        <Row locked={!canEdit} icon={<ChefHat />} title="Règle spéciale de l'équipe « Chef_Cuisine »" on={rules.chef.on} onToggle={(v) => set("chef", { on: v })}
-          text={rules.chef.on
-            ? <>Une équipe portant exactement ce nom est contrôlée sur deux services fixes, à 11:00 et à 19:00.</>
-            : <>Cette équipe est calculée comme toutes les autres, d'après son planning.</>} />
       </div>
 
       {canEdit && (

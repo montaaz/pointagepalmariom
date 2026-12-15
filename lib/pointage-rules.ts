@@ -26,7 +26,7 @@ export const DEFAULT_POINTAGE_RULES: PointageRules = {
   tolerance: { on: false, minutes: 5 },
   autoAbsence: { on: true, afterMinutes: 30 },
   night: { on: true, marginHours: 4 },
-  chef: { on: true },
+  chef: { on: false },
   legacyModes: { on: false },
 }
 
@@ -41,7 +41,7 @@ export function cleanPointageRules(x: any): PointageRules {
     tolerance: { on: bool(i.tolerance?.on, D.tolerance.on), minutes: Math.round(num(i.tolerance?.minutes, 0, 120, D.tolerance.minutes)) },
     autoAbsence: { on: bool(i.autoAbsence?.on, D.autoAbsence.on), afterMinutes: Math.round(num(i.autoAbsence?.afterMinutes, 0, 720, D.autoAbsence.afterMinutes)) },
     night: { on: bool(i.night?.on, D.night.on), marginHours: Math.round(num(i.night?.marginHours, 0.5, 8, D.night.marginHours) * 2) / 2 },
-    chef: { on: bool(i.chef?.on, D.chef.on) },
+    chef: { on: false }, // the « Chef_Cuisine » rule is retired: that team follows its planning like the others
     legacyModes: { on: bool(i.legacyModes?.on, D.legacyModes.on) },
   }
 }
