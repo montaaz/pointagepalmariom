@@ -4,7 +4,8 @@
 #  Pour un serveur Ubuntu 22.04 / 24.04 ou Debian 12 neuf.
 #
 #  Installe : PostgreSQL 18, Node.js 22, PM2, l'application (Next.js), le
-#  service Face ID (Python), Caddy (serveur web) et une sauvegarde quotidienne
+#  service Face ID (Python), nginx + certbot (serveur web, HTTPS Let's Encrypt)
+#  et une sauvegarde quotidienne
 #  de la base. La sauvegarde chiffrée du dépôt (db/backup) est restaurée : le
 #  script demande sa clé une seule fois.
 #
@@ -15,8 +16,9 @@
 #    ./install.sh
 #
 #  Options (toutes facultatives) :
-#    --domain NOM        Nom de domaine (HTTPS automatique). Sans domaine : http://IP
-#    --email ADRESSE     Adresse pour le certificat HTTPS
+#    --domain NOM        Nom de domaine (HTTPS Let's Encrypt via certbot). Retenu pour les
+#                        prochaines exécutions ; --domain none l'oublie. Sans domaine : http://IP
+#    --email ADRESSE     Adresse pour le certificat HTTPS (avis d'expiration)
 #    --fresh             Base vide (n'utilise pas la sauvegarde du dépôt)
 #    --db-backup FICHIER Autre sauvegarde à restaurer (.dump, .dump.enc, .sql, .sql.gz)
 #    --force-restore     Remplace une base qui contient déjà des données
@@ -69,7 +71,7 @@ while [ $# -gt 0 ]; do
     --force-restore) FORCE_RESTORE=1; shift ;;
     --no-face)       WITH_FACE=0; shift ;;
     --fresh)         FRESH=1; shift ;;
-    -h|--help)       sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help)       sed -n '2,34p' "$0"; exit 0 ;;
     *)               die "Option inconnue : $1 (voir --help)" ;;
   esac
 done
@@ -85,6 +87,19 @@ export DEBIAN_FRONTEND=noninteractive
 export BACKUP_KEY
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -f "$SRC_DIR/package.json" ] && [ -f "$SRC_DIR/db/schema.sql" ] || die "Lancez le script depuis le dossier du projet."
+
+# Domaine retenu d'une exécution précédente (PUBLIC_DOMAIN dans .env).
+if [ -z "$DOMAIN" ] && [ -f "$INSTALL_DIR/.env" ]; then
+  DOMAIN="$(grep -m1 '^PUBLIC_DOMAIN=' "$INSTALL_DIR/.env" | cut -d= -f2- || true)"
+fi
+if [ -z "$EMAIL" ] && [ -f "$INSTALL_DIR/.env" ]; then
+  EMAIL="$(grep -m1 '^CERT_EMAIL=' "$INSTALL_DIR/.env" | cut -d= -f2- || true)"
+fi
+[ "$DOMAIN" = "none" ] && DOMAIN=""
+DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"; DOMAIN="${DOMAIN,,}"
+if [ -n "$DOMAIN" ] && ! [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+  die "Nom de domaine invalide : $DOMAIN"
+fi
 
 # Sauvegarde fournie avec le dépôt, sauf --fresh ou --db-backup.
 if [ -z "$DB_BACKUP" ] && [ "$FRESH" -eq 0 ] && [ -f "$SRC_DIR/$BUNDLED_BACKUP" ]; then
@@ -154,14 +169,120 @@ fi
 command -v pm2 >/dev/null || npm install -g pm2@latest --no-audit --no-fund --loglevel=error >/dev/null
 ok "node $(node -v), npm $(npm -v), pm2 $(pm2 -v 2>/dev/null | tail -1)"
 
-# --------------------------------------------------------------- 4. Caddy ---
-step "4/10 Caddy (serveur web, HTTPS)"
-if ! command -v caddy >/dev/null; then
-  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' -o /etc/apt/sources.list.d/caddy-stable.list
-  apt-get update -qq && apt-get install -y -qq caddy >/dev/null
+# ---------------------------------------------------- 4. nginx + certbot ---
+step "4/10 nginx + certbot (serveur web, HTTPS)"
+if systemctl is-enabled caddy >/dev/null 2>&1 || systemctl is-active --quiet caddy 2>/dev/null; then
+  systemctl disable --now caddy >/dev/null 2>&1 || true
+  ok "Caddy arrêté (remplacé par nginx)"
 fi
-ok "$(caddy version | cut -d' ' -f1)"
+dpkg -s nginx certbot >/dev/null 2>&1 || apt-get install -y -qq nginx certbot >/dev/null
+ok "$(nginx -v 2>&1 | sed 's#.*: ##'), $(certbot --version 2>&1 | tail -1)"
+
+# Serveur web : nginx devant l'application. http://IP reste ouvert (réseau, Tailscale) ;
+# avec un domaine, certbot demande le certificat Let's Encrypt et nginx passe en https.
+WEBROOT=/var/www/certbot
+mkdir -p "$WEBROOT/.well-known/acme-challenge" /etc/nginx/snippets
+cat > /etc/nginx/snippets/pointage-proxy.conf <<'EOF'
+# pointage-palmariom — généré par install.sh
+client_max_body_size 20m;
+location /.well-known/acme-challenge/ { root /var/www/certbot; default_type text/plain; }
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $pointage_connection;
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+}
+EOF
+CERT_DIR="/etc/letsencrypt/live/$DOMAIN"
+write_nginx() {
+  local names="$DOMAIN"
+  [ -n "$DOMAIN" ] && [[ "$DOMAIN" != www.* ]] && names="$DOMAIN www.$DOMAIN"
+  {
+    echo "# pointage-palmariom — généré par install.sh (ne pas modifier : relancer ./install.sh)"
+    echo 'map $http_upgrade $pointage_connection { default upgrade; "" close; }'
+    echo 'gzip_vary on; gzip_proxied any; gzip_min_length 1024;'
+    echo 'gzip_types text/plain text/css application/javascript application/json image/svg+xml application/manifest+json;'
+    echo
+    echo "server {"
+    echo "    listen 80 default_server;"
+    echo "    listen [::]:80 default_server;"
+    echo "    server_name _;"
+    echo "    include snippets/pointage-proxy.conf;"
+    echo "}"
+    if [ -n "$DOMAIN" ]; then
+      if [ -s "$CERT_DIR/fullchain.pem" ]; then
+        echo
+        echo "server {"
+        echo "    listen 80;"
+        echo "    listen [::]:80;"
+        echo "    server_name $names;"
+        echo "    location /.well-known/acme-challenge/ { root $WEBROOT; default_type text/plain; }"
+        echo '    location / { return 301 https://$host$request_uri; }'
+        echo "}"
+        echo
+        echo "server {"
+        echo "    listen 443 ssl;"
+        echo "    listen [::]:443 ssl;"
+        echo "    http2 on;"
+        echo "    server_name $names;"
+        echo "    ssl_certificate $CERT_DIR/fullchain.pem;"
+        echo "    ssl_certificate_key $CERT_DIR/privkey.pem;"
+        echo "    ssl_protocols TLSv1.2 TLSv1.3;"
+        echo "    ssl_session_cache shared:pointage_ssl:10m;"
+        echo "    ssl_session_timeout 1d;"
+        echo "    include snippets/pointage-proxy.conf;"
+        echo "}"
+      else
+        echo
+        echo "server {"
+        echo "    listen 80;"
+        echo "    listen [::]:80;"
+        echo "    server_name $names;"
+        echo "    include snippets/pointage-proxy.conf;"
+        echo "}"
+      fi
+    fi
+  } > /etc/nginx/sites-available/pointage
+  # nginx < 1.25.1 ne connaît pas « http2 on » : ancienne syntaxe.
+  if ! nginx -v 2>&1 | grep -q 'nginx/1\.\(2[5-9]\|[3-9][0-9]\)'; then
+    sed -i -e '/^    http2 on;$/d' -e 's/^\(    listen .*443\) ssl;$/\1 ssl http2;/' /etc/nginx/sites-available/pointage
+  fi
+  ln -sfn /etc/nginx/sites-available/pointage /etc/nginx/sites-enabled/pointage
+  rm -f /etc/nginx/sites-enabled/default
+  nginx -t >/dev/null 2>&1 || { nginx -t || true; die "Configuration nginx invalide (/etc/nginx/sites-available/pointage)"; }
+  systemctl enable nginx >/dev/null 2>&1
+  if systemctl is-active --quiet nginx; then systemctl reload nginx; else systemctl restart nginx; fi
+}
+write_nginx
+ok "nginx : http://IP vers l'application"
+
+if [ -n "$DOMAIN" ]; then
+  CB_NAMES=(-d "$DOMAIN"); [[ "$DOMAIN" != www.* ]] && CB_NAMES+=(-d "www.$DOMAIN")
+  CB_MAIL=(--register-unsafely-without-email); [ -n "$EMAIL" ] && CB_MAIL=(-m "$EMAIL")
+  CB=(certonly --webroot -w "$WEBROOT" "${CB_NAMES[@]}" --non-interactive --agree-tos "${CB_MAIL[@]}" --keep-until-expiring --cert-name "$DOMAIN")
+  mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+  printf '#!/bin/sh\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+  chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+  if [ ! -s "$CERT_DIR/fullchain.pem" ]; then
+    # Essai d'abord sur le serveur de test de Let's Encrypt (pas de limite d'échecs).
+    if certbot "${CB[@]}" --dry-run >/root/pointage-certbot.log 2>&1 && certbot "${CB[@]}" >>/root/pointage-certbot.log 2>&1; then
+      ok "certificat Let's Encrypt obtenu pour $DOMAIN"
+    else
+      warn "certificat impossible pour $DOMAIN : le domaine doit pointer vers ce serveur et les ports 80 et 443 doivent arriver ici depuis Internet (détails : /root/pointage-certbot.log)"
+    fi
+  fi
+  if [ -s "$CERT_DIR/fullchain.pem" ]; then
+    write_nginx
+    ok "https://$DOMAIN actif (renouvellement automatique : certbot.timer)"
+  fi
+fi
 
 # ------------------------------------------------ 5. utilisateur & fichiers ---
 step "5/10 Utilisateur système et fichiers de l'application"
@@ -189,7 +310,6 @@ fi
 DB_PASS="${DB_PASS:-$(openssl rand -hex 24)}"
 MACHINE_KEY="${MACHINE_KEY:-$(openssl rand -hex 32)}"
 FACE_KEY="${FACE_KEY:-$(openssl rand -hex 32)}"
-INSECURE=""; [ -z "$DOMAIN" ] && INSECURE="ESPACE_INSECURE_COOKIES=1"
 cat > "$ENV_FILE" <<EOF
 # Généré par install.sh — ne pas publier ce fichier.
 NODE_ENV=production
@@ -201,7 +321,10 @@ MACHINE_API_KEY=$MACHINE_KEY
 FACE_SERVICE_URL=http://127.0.0.1:$FACE_PORT
 FACE_SERVICE_KEY=$FACE_KEY
 FACE_THRESHOLD=0.42
-$INSECURE
+# Cookies « Secure » seulement en https ; http://IP reste utilisable sur le réseau.
+ESPACE_INSECURE_COOKIES=1
+PUBLIC_DOMAIN=$DOMAIN
+CERT_EMAIL=$EMAIL
 EOF
 chown "$APP_USER:$APP_USER" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 ok "$ENV_FILE (lisible seulement par « $APP_USER »)"
@@ -302,23 +425,6 @@ EOF
 chmod 755 /usr/local/bin/pointage
 ok "application et Face ID lancés par PM2 (commande : pointage ls)"
 
-# Serveur web : HTTPS automatique avec un domaine, sinon http sur le port 80.
-[ -f /etc/caddy/Caddyfile ] && ! grep -q 'pointage-palmariom' /etc/caddy/Caddyfile \
-  && cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.avant-pointage-$(date +%F-%H%M)"
-{
-  echo "# pointage-palmariom — généré par install.sh"
-  [ -n "$EMAIL" ] && printf '{\n\temail %s\n}\n\n' "$EMAIL"
-  echo "${DOMAIN:-:80} {"
-  echo "	encode zstd gzip"
-  echo "	request_body {"
-  echo "		max_size 20MB"
-  echo "	}"
-  echo "	reverse_proxy 127.0.0.1:$APP_PORT"
-  echo "}"
-} > /etc/caddy/Caddyfile
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || die "Configuration Caddy invalide (/etc/caddy/Caddyfile)"
-systemctl enable caddy >/dev/null 2>&1 && systemctl reload-or-restart caddy
-
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null && ok "pare-feu : ports 80 et 443 ouverts"
 fi
@@ -344,7 +450,7 @@ if [ "$WITH_FACE" -eq 1 ]; then
 fi
 
 IP="$(curl -4fs --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')"
-URL="${DOMAIN:+https://$DOMAIN}"; URL="${URL:-http://$IP}"
+URL="http://$IP"; [ -n "$DOMAIN" ] && [ -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && URL="https://$DOMAIN"
 echo
 echo "${c_ok}${c_b}Installation terminée.${c_0}"
 echo "  Adresse        : $URL"
@@ -354,6 +460,6 @@ fi
 echo "  Réglages       : $ENV_FILE"
 echo "  Gestion        : pointage ls   |   pointage logs   |   pointage restart all"
 echo "  Sauvegardes    : $BACKUP_DIR"
-echo "  Mise à jour    : cd $INSTALL_DIR && git pull && ./install.sh${DOMAIN:+ --domain $DOMAIN}"
+echo "  Mise à jour    : cd $INSTALL_DIR && git pull && ./install.sh"
 [ -z "$DOMAIN" ] && warn "Sans domaine (https), Face ID et la caméra du téléphone ne fonctionnent pas. Relancez avec --domain quand le DNS pointe vers $IP."
 exit 0

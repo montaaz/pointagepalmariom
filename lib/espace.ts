@@ -9,7 +9,7 @@
  * computed by the face service (face-service/), never the photo.
  */
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import createPool from "./db"
 
 const pool = createPool()
@@ -140,10 +140,13 @@ export const passwordProblem = (p: string) =>
 
 // ---------------------------------------------------------------- sessions
 const sha = (s: string) => createHash("sha256").update(s).digest("hex")
-const secure = process.env.NODE_ENV === "production" && process.env.ESPACE_INSECURE_COOKIES !== "1"
-const cookieOpts = (maxAgeSeconds: number) => ({
-  httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge: maxAgeSeconds,
-})
+// Cookie « Secure » dès que la requête arrive en https (nginx envoie X-Forwarded-Proto).
+// En http (adresse IP du réseau / Tailscale), ESPACE_INSECURE_COOKIES=1 garde la connexion possible.
+async function cookieOpts(maxAgeSeconds: number) {
+  const proto = ((await headers()).get("x-forwarded-proto") || "").split(",")[0].trim()
+  const secure = process.env.NODE_ENV === "production" && (proto === "https" || process.env.ESPACE_INSECURE_COOKIES !== "1")
+  return { httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge: maxAgeSeconds }
+}
 
 export async function openEmployeeSession(userId: number, trustDevice: boolean) {
   const jar = await cookies()
@@ -151,13 +154,13 @@ export async function openEmployeeSession(userId: number, trustDevice: boolean) 
   await pool.query(
     `INSERT INTO public.employee_sessions (token_hash, user_id, kind, expires_at) VALUES ($1, $2, 'session', NOW() + ($3 || ' hours')::interval)`,
     [sha(token), userId, String(SESSION_HOURS)])
-  jar.set(EMP_COOKIE, token, cookieOpts(SESSION_HOURS * 3600))
+  jar.set(EMP_COOKIE, token, await cookieOpts(SESSION_HOURS * 3600))
   if (trustDevice) {
     const dev = randomBytes(32).toString("hex")
     await pool.query(
       `INSERT INTO public.employee_sessions (token_hash, user_id, kind, expires_at) VALUES ($1, $2, 'device', NOW() + ($3 || ' days')::interval)`,
       [sha(dev), userId, String(DEVICE_DAYS)])
-    jar.set(DEVICE_COOKIE, dev, cookieOpts(DEVICE_DAYS * 86400))
+    jar.set(DEVICE_COOKIE, dev, await cookieOpts(DEVICE_DAYS * 86400))
   }
   await pool.query(`UPDATE public.employee_accounts SET last_login = NOW(), failed = 0, locked_until = NULL WHERE user_id = $1`, [userId])
   pool.query(`DELETE FROM public.employee_sessions WHERE expires_at < NOW()`).catch(() => { })
@@ -213,7 +216,7 @@ export async function openAdminSession(username: string, role: string) {
   await pool.query(
     `INSERT INTO public.admin_sessions (token_hash, username, role, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '12 hours')`,
     [sha(token), username, role])
-  jar.set(ADMIN_COOKIE, token, cookieOpts(12 * 3600))
+  jar.set(ADMIN_COOKIE, token, await cookieOpts(12 * 3600))
   pool.query(`DELETE FROM public.admin_sessions WHERE expires_at < NOW()`).catch(() => { })
 }
 export async function closeAdminSession() {
