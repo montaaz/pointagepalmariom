@@ -9,8 +9,8 @@ self.addEventListener("push", (event) => {
   const title = data.title || "Palmarium"
   const options = {
     body: data.body || "",
-    icon: "/push/icon-192.png?v=2",
-    badge: "/push/badge-96.png?v=2",
+    icon: "/push/icon-192.png?v=3",
+    badge: "/push/badge-96.png?v=3",
     data: { url: data.url || "/" },
     tag: data.tag || undefined,
     renotify: !!data.tag,
