@@ -35,6 +35,16 @@ async function api(path: string, body?: any) {
   if (!res.ok || data.ok === false) throw new Error(data.message || "Erreur.")
   return data
 }
+/** Message clair à la place des erreurs techniques du navigateur. */
+function explain(e: any) {
+  const msg = String(e?.message || e || "")
+  if (/push service|Registration failed|AbortError|not available/i.test(msg) || e?.name === "AbortError") {
+    if ((navigator as any).brave) return "Brave bloque les notifications. Ouvrez brave://settings/privacy, activez « Utiliser les services Google pour la messagerie push », redémarrez Brave puis réessayez."
+    return "Le service de notifications du navigateur ne répond pas. Réessayez dans un instant, ou utilisez Chrome, Edge, Firefox ou Safari."
+  }
+  return msg || "Activation impossible."
+}
+
 async function registration() {
   const existing = await navigator.serviceWorker.getRegistration("/")
   const reg = existing || await navigator.serviceWorker.register("/sw.js", { scope: "/" })
@@ -89,7 +99,7 @@ export function usePush(kind: PushKind) {
       localStorage.removeItem(LATER_KEY)
       return true
     } catch (e: any) {
-      setError(e?.message || "Activation impossible.")
+      setError(explain(e))
       return false
     } finally {
       setBusy(false)

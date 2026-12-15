@@ -458,6 +458,10 @@ const formatTime = (dateValue: any) => {
   } catch (e) { return str; }
 };
 
+// An employee whose planning gives the hours of the day (in / out) is judged on those hours,
+// whatever the old « fixe » flag says: what the Planning shows is what is counted.
+const hasOwnHours = (sch: any) => !!sch && ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'].some((c) => !!sch[`${c}_in`] && !!sch[`${c}_out`]);
+
 const formatDuration = (mins: number) => {
   if (!mins || mins <= 0) return "-";
   const h = Math.floor(mins / 60);
@@ -1156,7 +1160,7 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
   const NIGHT_MARGIN = Math.round(rules.night.marginHours * 60); // minutes accepted before the entry and after the exit
   const dayBase = new Date(`${dateSQL}T00:00:00.000+01:00`).getTime();
   const prevDayCol = dayCols[(dayOfWeekIndex + 6) % 7];
-  const usesDayHours = (u: any, sch: any) => rules.night.on && ((!!sch?.is_fixed) || (!!u.is_fixed)) && !((!!sch?.is_coupure) || (!!u.is_coupure)) && !isChef(u);
+  const usesDayHours = (u: any, sch: any) => rules.night.on && ((!!sch?.is_fixed) || (!!u.is_fixed) || hasOwnHours(sch)) && !((!!sch?.is_coupure) || (!!u.is_coupure)) && !isChef(u);
   const tonight = (u: any, sch: any) => usesDayHours(u, sch) ? nightPost(sch?.[dayCol], sch?.[`${dayCol}_in`] || sch?.fixed_in, sch?.[`${dayCol}_out`] || sch?.fixed_out) : null;
 
   // On a Monday the planning table already holds the new week: yesterday's post is read from the week before.
@@ -1412,7 +1416,7 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
       }
 
       // MODE FIXE LOGIC
-      const isFixed = (!!schedule?.is_fixed) || (!!user.is_fixed);
+      const isFixed = (!!schedule?.is_fixed) || (!!user.is_fixed) || hasOwnHours(schedule);
       if (isFixed && !isCoupure && !isChef(user)) {
         const s_fixed_in = schedule?.[`${dayCol}_in`] || schedule?.fixed_in || "08:00";
         const s_fixed_out = schedule?.[`${dayCol}_out`] || schedule?.fixed_out || "17:00";
@@ -2685,7 +2689,7 @@ const resolvers: any = {
 
       // Employees whose hours come from the planning, day by day (the same rule as the calculation of the day).
       const toMinutes = (t: any) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
-      const hasDayHours = (u: any, sch: any) => ((!!sch?.is_fixed) || (!!u.is_fixed)) && !((!!sch?.is_coupure) || (!!u.is_coupure)) && !(rules.chef.on && u.departement === 'Chef_Cuisine');
+      const hasDayHours = (u: any, sch: any) => ((!!sch?.is_fixed) || (!!u.is_fixed) || hasOwnHours(sch)) && !((!!sch?.is_coupure) || (!!u.is_coupure)) && !(rules.chef.on && u.departement === 'Chef_Cuisine');
       const nightOn = (sch: any, col: string) => {
         const name = String(sch?.[col] || '').trim().toLowerCase();
         if (!rules.night.on || !name || name === 'repos') return null;
@@ -3115,10 +3119,10 @@ const resolvers: any = {
       const { username, email, phone, cin, cnss, departement, role, zktime_id, status, base_salary, photo, is_blocked, nbmonth, is_coupure, is_fixed } = input;
       const res = await pool.query(
         `UPDATE public.users
-          SET username = $2, email = $3, phone = $4, cin = $5, cnss = $6, "département" = $7, role = $8, zktime_id = $9, status = $10, base_salary = $11, photo = $12, is_blocked = $13, nbmonth = $14, is_coupure = $15, is_fixed = $16
+          SET username = $2, email = $3, phone = $4, cin = $5, cnss = $6, "département" = $7, role = $8, zktime_id = $9, status = $10, base_salary = $11, photo = $12, is_blocked = $13, nbmonth = $14, is_coupure = COALESCE($15, is_coupure), is_fixed = COALESCE($16, is_fixed)
           WHERE id = $1
           RETURNING id, username, email, phone, cin, cnss, "département" as departement, role, zktime_id, status, base_salary, photo, is_blocked, nbmonth, is_coupure, is_fixed`,
-        [id, username, email, phone, cin, cnss || null, departement, role, zktime_id || null, status, base_salary, photo, is_blocked || false, nbmonth || null, is_coupure || false, is_fixed || false]
+        [id, username, email, phone, cin, cnss || null, departement, role, zktime_id || null, status, base_salary, photo, is_blocked || false, nbmonth || null, is_coupure ?? null, is_fixed ?? null]
       );
       const updatedUser = res.rows[0];
 
@@ -4043,7 +4047,7 @@ const resolvers: any = {
           // Entry hour = planned start of that day + the lateness typed by the manager.
           // The pointeuse's own punches are never rewritten.
           const typedIn = input.clock_in !== undefined && String(input.clock_in || '') !== String(oldValues.clock_in || '');
-          const planned = schedule.is_fixed ? String(schedule[`${dayCol}_in`] || schedule.fixed_in || '').slice(0, 5) : '';
+          const planned = (schedule.is_fixed || hasOwnHours(schedule)) ? String(schedule[`${dayCol}_in`] || schedule.fixed_in || '').slice(0, 5) : '';
           let start = /^\d{2}:\d{2}$/.test(planned) ? planned : '';
           if (!start && shiftType !== "Repos") start = userDept === 'Chef_Cuisine' ? '11:00' : (shiftType === "Soir" ? '16:00' : '07:00');
           if (start && !typedIn) {
@@ -4291,8 +4295,8 @@ const resolvers: any = {
 
         const hm = (v: any) => { const t = String(v || '').slice(0, 5); return /^\d{2}:\d{2}$/.test(t) ? t : ''; };
         const dc = dayCols[dayOfWeekIndex];
-        const plannedIn = schedule.is_fixed ? hm(schedule[`${dc}_in`] || schedule.fixed_in) : '';
-        const plannedOut = schedule.is_fixed ? hm(schedule[`${dc}_out`] || schedule.fixed_out) : '';
+        const plannedIn = (schedule.is_fixed || hasOwnHours(schedule)) ? hm(schedule[`${dc}_in`] || schedule.fixed_in) : '';
+        const plannedOut = (schedule.is_fixed || hasOwnHours(schedule)) ? hm(schedule[`${dc}_out`] || schedule.fixed_out) : '';
         if (plannedIn) {
           targetClockIn = plannedIn;
           if (isAbsent && !targetClockOut && plannedOut) targetClockOut = plannedOut;

@@ -642,8 +642,7 @@ function EmployeesContent() {
             base_salary: formData.baseSalary ? parseFloat(formData.baseSalary) : 0,
             photo: formData.photo,
             nbmonth: formData.nbmonth,
-            is_coupure: formData.isCoupure,
-            is_fixed: formData.isFixed
+            // Le mode d'horaires (fixe / coupure) est géré par le Planning : jamais écrasé ici.
           }
         }
       })
