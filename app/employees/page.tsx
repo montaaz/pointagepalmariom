@@ -387,6 +387,11 @@ function EmployeesContent() {
     return Array.from(new Set<string>(fromEmployees)).sort((a, b) => a.localeCompare(b, "fr"));
   }, [employees]);
 
+  // Choix du formulaire : départements réels + postes proposés par défaut.
+  const formDepartments = useMemo(() =>
+    Array.from(new Set<string>([...uniqueDepartments, "Caissier", "Agent sécurité", "Femme de ménage"]))
+      .sort((a, b) => a.localeCompare(b, "fr")), [uniqueDepartments]);
+
   const resetForm = () => {
     setFormData({
       name: "",
@@ -981,7 +986,7 @@ function EmployeesContent() {
                             </div>
                           </CommandEmpty>
                           <CommandGroup>
-                            {uniqueDepartments.map((dept) => (
+                            {formDepartments.map((dept) => (
                               <CommandItem key={dept} value={dept} onSelect={() => { setFormData({ ...formData, department: dept }); setOpenCombobox(false) }}>
                                 <Check className={cn("mr-2 h-4 w-4", formData.department === dept ? "opacity-100" : "opacity-0")} />
                                 {dept}
