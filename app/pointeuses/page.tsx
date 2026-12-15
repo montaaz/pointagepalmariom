@@ -136,6 +136,7 @@ export default function PointeusesPage() {
     const p: Record<string, boolean> = {}, n: Record<string, string> = {}
     for (const u of r.users) { p[u.rawId] = u.status === "new" || u.status === "link"; n[u.rawId] = u.name }
     setPicked(p); setNames(n)
+    if ((r as any).departmentsFilled) notify(`${(r as any).departmentsFilled} employé(s) ont reçu le nom de leur pointeuse comme département.`)
     const failed = r.devices.filter((d) => !d.ok)
     if (failed.length) notify(`Lecture impossible : ${failed.map((d) => `${d.name} — ${d.error}`).join(" ; ")}`)
   })
@@ -147,7 +148,7 @@ export default function PointeusesPage() {
     run("import", async () => {
       const r = await call({
         action: "importUsers",
-        users: chosen.map((u) => ({ zktId: u.zktId, name: (names[u.rawId] || u.name).trim(), linkUserId: u.status === "link" ? u.user?.id : null })),
+        users: chosen.map((u) => ({ zktId: u.zktId, name: (names[u.rawId] || u.name).trim(), linkUserId: u.status === "link" ? u.user?.id : null, department: u.devices.length === 1 ? u.devices[0] : null })),
       })
       notify(`${r.created} employé(s) créé(s), ${r.linked} lié(s).${r.skipped.length ? `\nIgnorés : ${r.skipped.map((x: any) => `${x.zktId} (${x.reason})`).join(", ")}` : ""}\nLes pointages sont en cours de relecture.`)
       setDevUsers(null)

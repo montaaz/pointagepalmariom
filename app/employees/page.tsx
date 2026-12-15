@@ -377,9 +377,9 @@ function EmployeesContent() {
     })
 
   const uniqueDepartments = useMemo(() => {
-    const fromEmployees = employees.map((e: any) => e.department).filter(Boolean);
-    const defaults = ["Cuisine", "Caisse"];
-    return Array.from(new Set([...defaults, ...fromEmployees]));
+    // Départements réels : ceux des employés (nom de leur pointeuse, ou créés à la main).
+    const fromEmployees = employees.map((e: any) => e.department).filter((d: string) => d && d !== "Non assigné");
+    return Array.from(new Set<string>(fromEmployees)).sort((a, b) => a.localeCompare(b, "fr"));
   }, [employees]);
 
   const resetForm = () => {

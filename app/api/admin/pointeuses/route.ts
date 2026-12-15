@@ -9,12 +9,12 @@
  *   POST { action: "sync", id? }                     lecture immédiate (une ou toutes)
  *   POST { action: "config", auto?, intervalSeconds?, historyDays? }
  *   POST { action: "users" }                         lit les employés enregistrés dans les pointeuses
- *   POST { action: "importUsers", users: [{ zktId, name, linkUserId? }] }  les enregistre dans la plateforme
+ *   POST { action: "importUsers", users: [{ zktId, name, linkUserId?, department? }] }  les enregistre dans la plateforme
  */
 import { NextRequest, NextResponse } from "next/server"
 import { currentAdmin, ensureEspaceTables, sameOrigin } from "@/lib/espace"
 import {
-  addPointeuse, deletePointeuse, getConfig, importDeviceUsers, readDeviceUsers, listPointeuses, localRanges, saveConfig, scanNetwork, syncAll,
+  addPointeuse, deletePointeuse, fillDepartments, getConfig, importDeviceUsers, readDeviceUsers, listPointeuses, localRanges, saveConfig, scanNetwork, syncAll,
   syncStatus, testPointeuse, updatePointeuse,
 } from "@/lib/pointeuses"
 
@@ -74,8 +74,13 @@ export async function POST(req: NextRequest) {
       }
       case "config":
         return json({ ok: true, config: await saveConfig(body) })
-      case "users":
-        return json({ ok: true, ...(await readDeviceUsers()) })
+      case "users": {
+        // Lecture des pointeuses ; les employés déjà enregistrés sans département reçoivent
+        // le nom de leur pointeuse (Technique, Administration…).
+        const r = await readDeviceUsers()
+        const departmentsFilled = await fillDepartments(r.users.filter((u) => u.status === "exists"))
+        return json({ ok: true, ...r, departmentsFilled })
+      }
       case "importUsers": {
         const list = Array.isArray(body.users) ? body.users.slice(0, 5000) : []
         if (!list.length) return fail("Aucun employé choisi.")

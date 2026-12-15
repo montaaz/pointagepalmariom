@@ -670,7 +670,26 @@ export async function readDeviceUsers() {
  * ou numéro donné à l'employé du même nom. Un numéro déjà utilisé n'est jamais donné une seconde fois.
  * Ensuite l'historique des pointeuses est relu pour enregistrer leurs empreintes.
  */
-export async function importDeviceUsers(items: { zktId: number; name: string; linkUserId?: number | null }[]) {
+/** Département = nom de la pointeuse où l'employé est enregistré (s'il n'est que sur une seule).
+ *  On ne remplit que les départements vides : un département choisi à la main est gardé. */
+export function deviceDepartment(u: { devices: string[] }) {
+  return u.devices.length === 1 ? u.devices[0].trim().slice(0, 100) || null : null
+}
+
+export async function fillDepartments(users: DeviceUser[]) {
+  let filled = 0
+  for (const u of users) {
+    const dep = deviceDepartment(u)
+    if (!dep || !u.zktId || !u.user) continue
+    const r = await pool.query(
+      `UPDATE public.users SET "département" = $1 WHERE id = $2 AND zktime_id = $3 AND COALESCE(TRIM("département"), '') = ''`,
+      [dep, u.user.id, u.zktId])
+    filled += r.rowCount || 0
+  }
+  return filled
+}
+
+export async function importDeviceUsers(items: { zktId: number; name: string; linkUserId?: number | null; department?: string | null }[]) {
   await ensurePointeuseTables()
   const client = await pool.connect()
   let created = 0, linked = 0
@@ -682,6 +701,7 @@ export async function importDeviceUsers(items: { zktId: number; name: string; li
     for (const it of items) {
       const zk = Number(it.zktId)
       const name = String(it.name || "").replace(/\s+/g, " ").trim().slice(0, 100) || `Employé ${zk}`
+      const dep = String(it.department || "").trim().slice(0, 100) || null
       if (!Number.isInteger(zk) || zk <= 0 || zk > 999_999_999) { skipped.push({ zktId: zk, reason: "numéro invalide" }); continue }
       if (seen.has(zk)) { skipped.push({ zktId: zk, reason: "en double dans la liste" }); continue }
       seen.add(zk)
@@ -689,12 +709,13 @@ export async function importDeviceUsers(items: { zktId: number; name: string; li
       if (taken.rowCount) { skipped.push({ zktId: zk, reason: `déjà utilisé par ${taken.rows[0].username}` }); continue }
       if (it.linkUserId) {
         const r = await client.query(
-          `UPDATE public.users SET zktime_id = $1 WHERE id = $2 AND zktime_id IS NULL`, [zk, Number(it.linkUserId)])
+          `UPDATE public.users SET zktime_id = $1, "département" = COALESCE(NULLIF(TRIM("département"), ''), $3) WHERE id = $2 AND zktime_id IS NULL`,
+          [zk, Number(it.linkUserId), dep])
         if (r.rowCount) { linked++; continue }
       }
       await client.query(
-        `INSERT INTO public.users (username, role, status, zktime_id, is_blocked) VALUES ($1, 'user', 'Active', $2, FALSE)`,
-        [name, zk])
+        `INSERT INTO public.users (username, role, status, zktime_id, is_blocked, "département") VALUES ($1, 'user', 'Active', $2, FALSE, $3)`,
+        [name, zk, dep])
       created++
     }
     await client.query("COMMIT")
