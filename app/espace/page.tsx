@@ -651,7 +651,7 @@ function LeavesTab() {
 function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLogout: (forget: boolean) => void }) {
   const [photo, setPhoto] = useState<string | null>(null)
   const [pw, setPw] = useState(false), [saved, setSaved] = useState("")
-  const [step, setStep] = useState<"" | "password" | "camera">(""), [facePw, setFacePw] = useState("")
+  const [step, setStep] = useState<"" | "camera">(""), [facePw, setFacePw] = useState("")
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   useEffect(() => { api("photo").then((r) => r.ok && setPhoto(r.photo)) }, [])
   const [faceDone, setFaceDone] = useState(false)
@@ -660,7 +660,7 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
     const r = await api("face", { image, images, password: facePw })
     setBusy(false)
     if (r.ok) { setFaceDone(true); setTimeout(() => { setFaceDone(false); setStep(""); setFacePw(""); setSaved("Face ID est activé sur ce téléphone."); reload() }, 1500) }
-    else { setError(r.message || "Erreur."); if (r.status === 401) setStep("password") }
+    else { setError(r.message || "Erreur."); if (r.status === 401) setFacePw("") }
   }
   const removeFace = async () => { if (!await askConfirm("Désactiver Face ID ?")) return; await api("face/remove", {}); setSaved("Face ID est désactivé."); reload() }
   const initials = me.name.split(" ").map((p) => p[0]).slice(0, 2).join("")
@@ -677,18 +677,10 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
           <span className={`flex h-12 w-12 items-center justify-center rounded-2xl text-white ${me.hasFace ? "bg-emerald-500" : "pe-gold"}`}><ScanFace className="h-6 w-6" /></span>
           <div className="flex-1"><p className="font-bold">Face ID</p><p className="text-sm text-[#4d665d]">{me.hasFace ? "Activé. Ouvrez votre espace d'un regard sur ce téléphone." : "Ouvrez votre espace sans taper de mot de passe."}</p></div>
         </div>
-        {step === "password" ? (
-          <form onSubmit={(e) => { e.preventDefault(); setError(""); setStep("camera") }} className="mt-4 space-y-3">
-            <input className="pe-in" type="password" placeholder="Confirmez votre mot de passe" autoComplete="current-password" value={facePw} onChange={(e) => setFacePw(e.target.value)} required autoFocus />
-            {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700" role="alert">{error}</p>}
-            <div className="flex gap-2"><button type="button" onClick={() => { setStep(""); setError("") }} className="flex-1 rounded-2xl border border-[#dbe7e0] py-3 font-semibold">Annuler</button><button className="pe-btn flex-1 py-3">Continuer</button></div>
-          </form>
-        ) : (
-          <div className="mt-4 flex gap-2">
-            <button onClick={() => { setSaved(""); setError(""); setStep("password") }} className="pe-btn flex-1 py-3">{me.hasFace ? "Refaire le scan" : "Activer Face ID"}</button>
-            {me.hasFace && <button onClick={removeFace} className="rounded-2xl border border-rose-200 px-4 py-3 font-semibold text-rose-600">Désactiver</button>}
-          </div>
-        )}
+        <div className="mt-4 flex gap-2">
+          <button onClick={() => { setSaved(""); setError(""); setFacePw(""); setStep("camera") }} className="pe-btn flex-1 py-3">{me.hasFace ? "Refaire le scan" : "Activer Face ID"}</button>
+          {me.hasFace && <button onClick={removeFace} className="rounded-2xl border border-rose-200 px-4 py-3 font-semibold text-rose-600">Désactiver</button>}
+        </div>
         <p className="mt-3 flex items-start gap-2 text-xs text-[#6b8279]"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1f6f54]" />Votre photo n'est pas conservée : seule une signature numérique de votre visage est enregistrée. Face ID fonctionne sur un téléphone où vous vous êtes déjà connecté une fois avec votre mot de passe.</p>
       </div>
 
@@ -703,7 +695,7 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
 
       <button onClick={() => onLogout(false)} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#dbe7e0] bg-white py-4 font-bold text-[#12332a]"><LogOut className="h-5 w-5" />Se déconnecter</button>
       <button onClick={async () => await askConfirm("Ce téléphone ne proposera plus Face ID. Continuer ?") && onLogout(true)} className="w-full py-2 text-sm font-semibold text-[#6b8279]">Se déconnecter et oublier ce téléphone</button>
-      {step === "camera" && <FaceCamera title="Comment configurer Face ID" hint="Placez votre visage dans le cercle, puis faites un cercle avec la tête pour capturer tous les angles de votre visage." busy={busy} error={error} done={faceDone} onShot={enroll} onClose={() => setStep("")} probe={probeFace} />}
+      {step === "camera" && <FaceCamera title="Comment configurer Face ID" hint="Placez votre visage dans le cercle, puis faites un cercle avec la tête pour capturer tous les angles de votre visage." busy={busy} error={error} done={faceDone} onShot={enroll} onClose={() => { setStep(""); setFacePw("") }} probe={probeFace} password={{ value: facePw, onChange: setFacePw }} />}
     </div>
   )
 }

@@ -54,13 +54,15 @@ function Glyph({ done }: { done?: boolean }) {
   )
 }
 
-export function FaceCamera({ mode = "enroll", title, hint, busy, error, done, onShot, onClose, probe, cta = "Démarrer", label = "Face ID" }: {
+export function FaceCamera({ mode = "enroll", title, hint, busy, error, done, onShot, onClose, probe, cta = "Démarrer", label = "Face ID", password }: {
   mode?: "enroll" | "verify"
   title: string; hint: string; busy: boolean; error: string; done?: boolean
   onShot: (image: string, images?: string[]) => void
   onClose: () => void
   probe?: (image: string) => Promise<FaceProbe | null>
   cta?: string; label?: string
+  /** Asked on the first screen, before the scan (turning Face ID on needs the password). */
+  password?: { value: string; onChange: (v: string) => void }
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -236,12 +238,21 @@ export function FaceCamera({ mode = "enroll", title, hint, busy, error, done, on
           {done ? null : ringState === "busy" ? (
             <button type="button" className="fx-btn ghost" disabled><Loader2 className="fx-spin" />Vérification…</button>
           ) : phase === "intro" ? (
-            live === null ? <button type="button" className="fx-btn" disabled><Loader2 className="fx-spin" />Caméra…</button>
+            <>
+            {password && (
+              <label className="fx-pw">
+                <span>Mot de passe</span>
+                <input type="password" autoComplete="current-password" value={password.value} onChange={(e) => password.onChange(e.target.value)} placeholder="Confirmez votre mot de passe" autoFocus />
+              </label>
+            )}
+            {password && !password.value ? <button type="button" className="fx-btn" disabled>{live === false ? "Prendre la photo" : error ? "Recommencer" : cta}</button>
+            : live === null ? <button type="button" className="fx-btn" disabled><Loader2 className="fx-spin" />Caméra…</button>
             : live ? <button type="button" className="fx-btn" onClick={() => { setStill(null); setPhase("scan") }}>{error ? "Recommencer" : cta}</button>
             : <>
                 <button type="button" className="fx-btn" onClick={() => file.current?.click()}><Camera />{error ? "Reprendre la photo" : "Prendre la photo"}</button>
                 <p className="fx-note">La caméra en direct demande une connexion sécurisée (https) : l'appareil photo du téléphone est utilisé.</p>
-              </>
+              </>}
+            </>
           ) : phase === "scan" ? (
             <>
               {(!probe || canFinish) && <button type="button" className="fx-btn" onClick={() => mode === "verify" ? (run.current++, setPhase("sent"), onShot(frame(640, 0.88)!)) : finish()}>{mode === "verify" ? "Prendre la photo" : "Terminer le scan"}</button>}
@@ -301,6 +312,11 @@ const CSS = `
 .fx-btn:active{transform:scale(.98)}.fx-btn:disabled{opacity:.6;cursor:default}
 .fx-btn svg{width:20px;height:20px}
 .fx-btn.ghost{background:#1c1c1e;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.fx-pw{display:flex;flex-direction:column;gap:6px;text-align:left;animation:fxTxt .35s ease both}
+.fx-pw span{font-size:13px;font-weight:600;color:#8e8e93;padding-left:16px}
+.fx-pw input{height:52px;border-radius:14px;border:0;background:#1c1c1e;color:#fff;padding:0 16px;font:inherit;font-size:17px;outline:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.fx-pw input:focus{box-shadow:inset 0 0 0 2px #0a84ff}
+.fx-pw input::placeholder{color:#636366}
 .fx-note{margin:0;text-align:center;font-size:12px;line-height:1.4;color:#636366}
 .fx-spin{animation:fxSpin 1s linear infinite}@keyframes fxSpin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.fx,.fx-veil,.fx-ring line,.fx-sweep,.fx-video,.fx-glyph,.fx-text h2{animation:none!important}}
