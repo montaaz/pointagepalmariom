@@ -50,7 +50,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const w = await who(body.kind)
       if (!w) return fail("Session expirée. Reconnectez-vous.", 401)
       try {
-        await saveSubscription(w.kind, body.subscription, w, { machine: w.kind === "staff" && !!body.machine, userAgent: req.headers.get("user-agent") || "" })
+        await saveSubscription(w.kind, body.subscription, w, { machine: w.kind === "staff" && body.machine !== false, userAgent: req.headers.get("user-agent") || "" })
       } catch (e: any) { return fail(e?.message || "Abonnement invalide.") }
       return json({ ok: true })
     }

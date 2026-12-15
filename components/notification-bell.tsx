@@ -159,7 +159,7 @@ const NotificationDropdown = ({
                           <div className="h-2 w-2 rounded-full bg-[#1f6f54] flex-shrink-0 mt-1.5 shadow-[0_0_8px_rgba(31,111,84,0.5)]" />
                         )}
                       </div>
-                      <p className="text-sm text-[#1f6f54] mt-1 line-clamp-2 font-medium">{notification.message}</p>
+                      <p className="text-sm text-[#1f6f54] mt-1 line-clamp-2 font-medium">{String(notification.message || "").replace(/\s*\[REF:[^\]]*\]\s*/g, " ").trim()}</p>
 
                       <div className="flex items-center justify-between mt-3">
                         <div className="flex items-center gap-2">

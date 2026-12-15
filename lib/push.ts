@@ -5,9 +5,9 @@
  *   (un par navigateur / téléphone). kind = 'staff' (admin, manager) ou 'employee' (Espace employé).
  * - Clés VAPID : variables VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY si présentes, sinon créées une
  *   seule fois et gardées dans app_settings.
- * - startPushLoop() (instrumentation.ts) envoie chaque nouvelle ligne de la cloche « Notifications »
- *   aux admins / managers abonnés. Les managers ne reçoivent que leurs équipes. Les pointages des
- *   machines ne sont envoyés qu'aux appareils qui l'ont demandé.
+ * - startPushLoop() (instrumentation.ts) envoie chaque nouvelle ligne des deux cloches (Manager et
+ *   Machine) aux admins / managers abonnés. Les managers ne reçoivent que leurs équipes. Les pointages
+ *   des machines peuvent être coupés par appareil (case à cocher).
  * - pushToEmployee() prévient un employé (congé accepté / refusé, planning validé…).
  *
  * Fonctionne seulement en https (https://tuniscenter.org) : les navigateurs refusent les
@@ -195,7 +195,9 @@ async function pushNewNotifications() {
       if (!mine.length) continue
       const payload: PushPayload = mine.length === 1
         ? { title: mine[0].title, body: mine[0].message, url: mine[0].url || "/notifications", tag: `n${mine[0].id}` }
-        : { title: `${mine.length} nouvelles notifications`, body: mine.slice(-3).reverse().map((r: any) => clean(r.title)).join(" · "), url: "/notifications", tag: "groupe" }
+        : mine.every((r: any) => r.user_done === MACHINE)
+          ? { title: `${mine.length} nouveaux pointages`, body: mine.slice().reverse().map((r: any) => clean(r.message).replace(/ a pointé son /, " : ").replace(/\.$/, "")).join(" · "), url: "/notifications?source=machine", tag: "pointages" }
+          : { title: `${mine.length} nouvelles notifications`, body: mine.slice().reverse().map((r: any) => clean(r.message || r.title)).join(" · "), url: "/notifications", tag: "groupe" }
       await sendTo([s], payload)
     }
   } catch (e) {

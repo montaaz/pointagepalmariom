@@ -44,7 +44,7 @@ async function registration() {
 
 export function usePush(kind: PushKind) {
   const [state, setState] = useState<State>("loading")
-  const [machine, setMachineState] = useState(false)
+  const [machine, setMachineState] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [tested, setTested] = useState(false)
@@ -193,7 +193,7 @@ export function PushCard({ kind, className = "" }: { kind: PushKind; className?:
             <label className="flex items-center gap-2 text-sm text-[#12332a] cursor-pointer select-none">
               <input type="checkbox" className="h-4 w-4 accent-[#1f6f54]" checked={p.machine} disabled={p.busy}
                 onChange={(e) => p.setMachine(e.target.checked)} />
-              Recevoir aussi chaque pointage des machines <span className="text-[#8fa39a]">(beaucoup de messages)</span>
+              Recevoir chaque pointage des machines (entrées et sorties)
             </label>
           )}
           <div className="flex flex-wrap gap-2">

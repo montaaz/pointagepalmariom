@@ -256,7 +256,7 @@ function NotificationsContent() {
                               )}
                             </div>
                             <p className="text-sm sm:text-base text-[#12332a]/80 mb-3 leading-relaxed font-medium">
-                              {notification.message}
+                              {String(notification.message || "").replace(/\s*\[REF:[^\]]*\]\s*/g, " ").trim()}
                             </p>
                             <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-[#4d665d]/80">
                               <span className="flex items-center gap-2 font-semibold">
