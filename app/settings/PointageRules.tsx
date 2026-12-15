@@ -119,9 +119,9 @@ export function PointageRules() {
 
         <Row locked={!canEdit} icon={<Moon />} title="Postes de nuit" on={rules.night.on} onToggle={(v) => set("night", { on: v })}
           text={rules.night.on
-            ? <>Pour un poste qui passe minuit (par exemple 19:30 → 07:30), la sortie du lendemain matin est rattachée à la nuit, jusqu'à <b>{rules.night.marginHours} h</b> après l'heure de sortie.</>
+            ? <>Pour un poste qui passe minuit (par exemple 19:30 → 07:30), la sortie du lendemain matin est rattachée à la nuit, jusqu'à <b>{rules.night.marginHours < 1 ? `${Math.round(rules.night.marginHours * 60)} min` : `${String(rules.night.marginHours).replace(".", ",")} h`}</b> après l'heure de sortie.</>
             : <>Chaque journée s'arrête à 04:00 : la sortie d'un poste de nuit est lue comme une entrée du lendemain.</>}>
-          <div className="pr-f"><span>Marge avant l'entrée et après la sortie</span><Num value={rules.night.marginHours} onChange={(n) => set("night", { marginHours: n })} min={1} max={8} step={0.5} unit="h" disabled={!canEdit || !rules.night.on} /></div>
+          <div className="pr-f"><span>Marge avant l'entrée et après la sortie</span><Num value={rules.night.marginHours} onChange={(n) => set("night", { marginHours: n })} min={0.5} max={8} step={0.5} unit="h" disabled={!canEdit || !rules.night.on} /></div>
         </Row>
 
         <Row locked={!canEdit} icon={<CalendarClock />} title="Anciens modes dans le Calendrier" on={rules.legacyModes.on} onToggle={(v) => set("legacyModes", { on: v })}

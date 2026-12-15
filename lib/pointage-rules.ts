@@ -40,7 +40,7 @@ export function cleanPointageRules(x: any): PointageRules {
     fine: { on: bool(i.fine?.on, D.fine.on), afterMinutes: Math.round(num(i.fine?.afterMinutes, 0, 600, D.fine.afterMinutes)), amount: Math.round(num(i.fine?.amount, 0, 10000, D.fine.amount) * 1000) / 1000 },
     tolerance: { on: bool(i.tolerance?.on, D.tolerance.on), minutes: Math.round(num(i.tolerance?.minutes, 0, 120, D.tolerance.minutes)) },
     autoAbsence: { on: bool(i.autoAbsence?.on, D.autoAbsence.on), afterMinutes: Math.round(num(i.autoAbsence?.afterMinutes, 0, 720, D.autoAbsence.afterMinutes)) },
-    night: { on: bool(i.night?.on, D.night.on), marginHours: Math.round(num(i.night?.marginHours, 1, 8, D.night.marginHours) * 2) / 2 },
+    night: { on: bool(i.night?.on, D.night.on), marginHours: Math.round(num(i.night?.marginHours, 0.5, 8, D.night.marginHours) * 2) / 2 },
     chef: { on: bool(i.chef?.on, D.chef.on) },
     legacyModes: { on: bool(i.legacyModes?.on, D.legacyModes.on) },
   }
