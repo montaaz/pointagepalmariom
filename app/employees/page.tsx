@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
-import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network } from "lucide-react"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network, ChevronLeft, ChevronRight } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useState, useMemo, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
@@ -1360,55 +1360,130 @@ function EmployeeProfile({ e, seeSalary, cin, loadingCin, onClose, onEdit, onVie
 }
 
 function WeekHours({ userId }: { userId: number | null }) {
-  const [state, setState] = useState<{ loading: boolean; row: any | null; week: string }>({ loading: !!userId, row: null, week: "" })
+  const [week, setWeek] = useState("")
+  const [state, setState] = useState<{ loading: boolean; row: any | null; week: string; current: string; last: string }>({ loading: !!userId, row: null, week: "", current: "", last: "" })
+  useEffect(() => { setWeek("") }, [userId])
   useEffect(() => {
-    if (!userId) { setState({ loading: false, row: null, week: "" }); return }
+    if (!userId) { setState({ loading: false, row: null, week: "", current: "", last: "" }); return }
     let alive = true
     setState((s) => ({ ...s, loading: true }))
-    fetch("/api/admin/espace/planning/week", { cache: "no-store" })
+    fetch(`/api/admin/espace/planning/week${week ? `?week=${week}` : ""}`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => { if (alive) setState({ loading: false, week: d?.week || "", row: (d?.rows || []).find((x: any) => Number(x.userId) === userId) || null }) })
-      .catch(() => { if (alive) setState({ loading: false, row: null, week: "" }) })
+      .then((d) => {
+        if (alive) setState({
+          loading: false, week: d?.week || "", current: d?.current || d?.week || "", last: d?.last || "",
+          row: (d?.rows || []).find((x: any) => Number(x.userId) === userId) || null,
+        })
+      })
+      .catch(() => { if (alive) setState((s) => ({ ...s, loading: false, row: null })) })
     return () => { alive = false }
-  }, [userId])
-  const fr = (d: string) => d ? d.split("-").reverse().slice(0, 2).join("/") : ""
+  }, [userId, week])
+
+  const addDays = (iso: string, n: number) => {
+    const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  }
+  const dayLabel = (iso: string, opts: Intl.DateTimeFormatOptions) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", opts) : ""
+  const toMin = (t: string) => { const [h, m] = String(t || "").split(":").map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : NaN }
+  const fmtDur = (min: number) => { const h = Math.floor(min / 60), m = min % 60; return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h` }
+  const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })()
+
+  const days = state.row && state.week ? WH_DAYS.map(([key, label], i) => {
+    const d = state.row.days?.[key], leave = state.row.leave?.[key]
+    const shift = String(d?.shift || "").trim()
+    const work = !!shift && shift.toLowerCase() !== "repos"
+    const a = toMin(d?.in), b = toMin(d?.out)
+    const timed = work && Number.isFinite(a) && Number.isFinite(b)
+    const night = timed && b <= a
+    const minutes = timed ? (night ? b + 1440 - a : b - a) : 0
+    const kind = leave && !leave.pending ? "leave" : !shift ? "none" : !work ? "rest" : night ? "night" : "day"
+    const date = addDays(state.week, i)
+    return { key, label, date, d, leave, kind, timed, a, b, minutes, shift }
+  }) : []
+  const worked = days.filter((x) => x.kind === "day" || x.kind === "night")
+  const total = worked.reduce((s, x) => s + x.minutes, 0)
+  const rest = days.filter((x) => x.kind === "rest").map((x) => x.label.slice(0, 3).toLowerCase() + ".")
+  const leaves = days.filter((x) => x.kind === "leave").length
+  const canPrev = !!state.week && !!state.current && state.week > state.current
+  const canNext = !!state.week && (!state.last || state.week < state.last)
+  const pct = (m: number) => `${(m / 1440) * 100}%`
+
   return (
     <div className="wh">
       <div className="wh-top">
-        <div>
-          <p className="wh-title">Horaires de travail</p>
-          <p className="wh-sub">Les jours et les heures de chaque employé se règlent dans le <b>Planning</b>, semaine par semaine. Les retards et les absences sont calculés à partir de ce planning.</p>
+        <div className="min-w-0">
+          <p className="wh-title"><CalendarDays />Horaires de travail</p>
+          <p className="wh-sub">Réglés semaine par semaine dans le Planning. Les retards et absences sont calculés à partir de ces heures.</p>
         </div>
-        <a className="wh-link" href="/planning"><CalendarDays />Ouvrir le planning</a>
+        <a className="wh-link" href="/planning"><Edit />Modifier dans le planning</a>
       </div>
+
       {!userId ? (
         <p className="wh-note">Une fois la fiche créée, donnez ses jours de travail à cet employé dans le Planning. Tant qu'il n'a pas de planning, aucun retard ni aucune absence n'est compté.</p>
-      ) : state.loading ? (
-        <p className="wh-note">Lecture du planning…</p>
-      ) : !state.row ? (
-        <p className="wh-note">Le planning de cet employé n'est pas visible avec votre compte.</p>
       ) : (
         <>
-          <p className="wh-week">Semaine du {fr(state.week)}</p>
-          <div className="wh-days">
-            {WH_DAYS.map(([key, label]) => {
-              const d = state.row.days?.[key], leave = state.row.leave?.[key]
-              const shift = String(d?.shift || "").trim().toLowerCase()
-              const work = !!shift && shift !== "repos"
-              const night = work && d?.in && d?.out && d.in >= "12:00" && d.out <= d.in
-              const kind = leave && !leave.pending ? "leave" : !shift ? "none" : !work ? "rest" : night ? "night" : "day"
-              return (
-                <div key={key} className={`wh-day wh-${kind}`}>
-                  <span className="wh-name">{label}</span>
-                  <span className="wh-val">
-                    {kind === "leave" ? "Congé" : kind === "none" ? "Non planifié" : kind === "rest" ? "Repos"
-                      : d?.in && d?.out ? `${d.in} – ${d.out}` : d?.shift}
-                  </span>
-                  {(kind === "day" || kind === "night") && <span className="wh-tag">{d?.in && d?.out ? (night ? "Nuit" : "Jour") : "Heures à préciser"}</span>}
-                </div>
-              )
-            })}
+          <div className="wh-nav">
+            <button type="button" aria-label="Semaine précédente" disabled={!canPrev || state.loading} onClick={() => setWeek(addDays(state.week, -7))}><ChevronLeft /></button>
+            <div className="wh-navt">
+              <b>{state.week ? `Semaine du ${dayLabel(state.week, { day: "numeric", month: "long" })}` : "Semaine"}</b>
+              <span>{state.week ? (state.week === state.current ? "Cette semaine" : `au ${dayLabel(addDays(state.week, 6), { day: "numeric", month: "long" })}`) : ""}</span>
+            </div>
+            <button type="button" aria-label="Semaine suivante" disabled={!canNext || state.loading} onClick={() => setWeek(addDays(state.week, 7))}><ChevronRight /></button>
           </div>
+
+          {state.loading && !state.row ? (
+            <div className="wh-skel">{WH_DAYS.map(([k]) => <i key={k} />)}</div>
+          ) : !state.row ? (
+            <p className="wh-note">Le planning de cet employé n'est pas visible avec votre compte.</p>
+          ) : (
+            <div className={cn("wh-body", state.loading && "busy")}>
+              <div className="wh-chips">
+                <span className="wh-chip"><b>{worked.length}</b> jour{worked.length > 1 ? "s" : ""} de travail</span>
+                <span className="wh-chip"><Clock /><b>{fmtDur(total)}</b> par semaine</span>
+                {rest.length > 0 && <span className="wh-chip soft">Repos : {rest.join(", ")}</span>}
+                {leaves > 0 && <span className="wh-chip leave">Congé : {leaves} j</span>}
+              </div>
+
+              <div className="wh-grid">
+                <div className="wh-scale" aria-hidden>
+                  <span />
+                  <div className="wh-ticks">{[0, 6, 12, 18, 24].map((h) => <em key={h} style={{ left: pct(h * 60) }}>{String(h).padStart(2, "0")}h</em>)}</div>
+                  <span />
+                </div>
+                {days.map((x) => (
+                  <div key={x.key} className={cn("wh-row", `k-${x.kind}`, x.date === today && "today")}>
+                    <div className="wh-day">
+                      <b>{x.label}</b>
+                      <small>{x.date === today ? "Aujourd'hui" : dayLabel(x.date, { day: "numeric", month: "short" })}</small>
+                    </div>
+                    <div className="wh-track">
+                      {[6, 12, 18].map((h) => <i key={h} className="wh-line" style={{ left: pct(h * 60) }} />)}
+                      {(x.kind === "day" || x.kind === "night") && x.timed && (x.kind === "night" ? (
+                        <>
+                          <span className="wh-bar night" style={{ left: pct(x.a), right: 0 }} />
+                          <span className="wh-bar night" style={{ left: 0, width: pct(x.b) }} />
+                        </>
+                      ) : (
+                        <span className="wh-bar day" style={{ left: pct(x.a), width: pct(x.minutes) }} />
+                      ))}
+                      {(x.kind === "day" || x.kind === "night") && !x.timed && <span className="wh-fill todo">{x.shift} · heures à préciser</span>}
+                      {x.kind === "rest" && <span className="wh-fill rest">Repos</span>}
+                      {x.kind === "leave" && <span className="wh-fill leave">{x.leave?.type || "Congé"}</span>}
+                      {x.kind === "none" && <span className="wh-fill none">Non planifié</span>}
+                    </div>
+                    <div className="wh-hours">
+                      {x.timed && (x.kind === "day" || x.kind === "night") ? (
+                        <>
+                          <b>{x.d.in} – {x.d.out}</b>
+                          <small>{x.kind === "night" ? "Nuit" : "Jour"} · {fmtDur(x.minutes)}</small>
+                        </>
+                      ) : <small className="dim">{x.kind === "rest" ? "—" : x.kind === "leave" ? "Absent" : x.kind === "none" ? "À planifier" : "—"}</small>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -1416,27 +1491,70 @@ function WeekHours({ userId }: { userId: number | null }) {
 }
 
 const EM_CSS = `
-.wh{border:1px solid #cfe3d8;border-radius:18px;background:linear-gradient(180deg,#f6fbf8,#fff);padding:18px}
-.wh-top{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
-.wh-title{font-size:17px;font-weight:800;color:#12332a;margin:0}
-.wh-sub{font-size:13.5px;line-height:1.5;color:#4d665d;margin:4px 0 0;max-width:520px}
-.wh-link{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:12px;font-weight:800;font-size:14px;color:#fff;background:linear-gradient(135deg,#12a86a,#0a6a45);box-shadow:0 6px 16px -8px #0a6a45;white-space:nowrap;text-decoration:none}
-.wh-link svg{width:17px;height:17px;color:#f0d58c}
+.wh{border:1px solid #d6e7de;border-radius:20px;background:linear-gradient(180deg,#f7fbf9,#fff 60%);padding:18px 18px 16px}
+.wh-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.wh-title{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:800;color:#12332a;margin:0}
+.wh-title svg{width:18px;height:18px;color:#1f6f54}
+.wh-sub{font-size:13px;line-height:1.5;color:#5b7268;margin:3px 0 0;max-width:460px}
+.wh-link{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border-radius:11px;font-weight:700;font-size:13px;color:#1f6f54;background:#fff;border:1px solid #cfe3d8;white-space:nowrap;text-decoration:none;transition:background .15s,border-color .15s;flex:none}
+.wh-link:hover{background:#eef7f2;border-color:#a9cdb9}
+.wh-link svg{width:15px;height:15px}
 .wh-note{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#eaf6ef;color:#12332a;font-size:13.5px;line-height:1.5}
-.wh-week{margin:16px 0 8px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#b08a2e}
-.wh-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
-.wh-day{border-radius:14px;padding:10px 8px;text-align:center;border:1px solid #e3efe8;background:#fff;display:flex;flex-direction:column;gap:4px;align-items:center;min-width:0}
-.wh-name{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#6b8278}
-.wh-val{font-size:13.5px;font-weight:800;color:#12332a;line-height:1.25}
-.wh-tag{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px}
-.wh-day.wh-day .wh-tag{background:#fff3d6;color:#8a6410}
-.wh-day.wh-night{background:#12233f;border-color:#12233f}.wh-night .wh-name{color:#a9b8d6}.wh-night .wh-val{color:#fff}.wh-day.wh-night .wh-tag{background:#2b3f66;color:#dfe8fb}
-.wh-day.wh-day:not(.wh-night):not(.wh-rest):not(.wh-none):not(.wh-leave){background:#fff8e6;border-color:#f0dca6}
-.wh-rest{background:#f3f5f4}.wh-rest .wh-val{color:#7b8a84;font-weight:700}
-.wh-none{border-style:dashed}.wh-none .wh-val{color:#9aa8a2;font-weight:600;font-size:12.5px}
-.wh-leave{background:#e2f6f3;border-color:#b5e3dc}.wh-leave .wh-val{color:#0f6f66}
-.wh-val{white-space:nowrap}
-@media (max-width:719px){.wh-days{grid-template-columns:1fr}.wh-day{flex-direction:row;justify-content:flex-start;gap:10px;text-align:left;padding:11px 14px}.wh-name{width:92px;flex:none}.wh-tag{margin-left:auto}.wh-link{width:100%;justify-content:center}}
+.wh-nav{display:flex;align-items:center;gap:8px;margin:16px 0 12px;padding:6px;border-radius:14px;background:#f1f7f3;border:1px solid #e1ede6}
+.wh-nav button{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#fff;border:1px solid #dbe9e1;color:#1f6f54;flex:none;transition:background .15s}
+.wh-nav button:hover:not(:disabled){background:#e7f3ec}
+.wh-nav button:disabled{opacity:.35;cursor:default}
+.wh-nav button svg{width:17px;height:17px}
+.wh-navt{flex:1;min-width:0;text-align:center;line-height:1.2}
+.wh-navt b{display:block;font-size:14px;font-weight:800;color:#12332a}
+.wh-navt span{font-size:11.5px;font-weight:600;color:#b08a2e}
+.wh-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.wh-chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;border-radius:99px;background:#e9f5ee;color:#1f5a45;font-size:12.5px;font-weight:600}
+.wh-chip b{font-weight:800;color:#12332a}
+.wh-chip svg{width:13px;height:13px}
+.wh-chip.soft{background:#f2f4f3;color:#5b6b65}
+.wh-chip.leave{background:#e2f6f3;color:#0f6f66}
+.wh-body{transition:opacity .2s}.wh-body.busy{opacity:.5}
+.wh-grid{display:flex;flex-direction:column;gap:6px}
+.wh-scale,.wh-row{display:grid;grid-template-columns:96px minmax(0,1fr) 112px;gap:12px;align-items:center}
+.wh-ticks{position:relative;height:14px}
+.wh-ticks em{position:absolute;top:0;transform:translateX(-50%);font-style:normal;font-size:10px;font-weight:700;color:#9aaca4}
+.wh-ticks em:first-child{transform:none}.wh-ticks em:last-child{transform:translateX(-100%)}
+.wh-row{padding:7px 10px;border-radius:13px;border:1px solid transparent;transition:background .15s}
+.wh-row:hover{background:#f6faf8}
+.wh-row.today{background:#fffaf0;border-color:#f0dca6}
+.wh-day{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.wh-day b{font-size:13.5px;font-weight:800;color:#12332a}
+.wh-day small{font-size:11.5px;color:#8a9c95;font-weight:600}
+.wh-row.today .wh-day small{color:#a77b14;font-weight:800}
+.wh-track{position:relative;height:30px;border-radius:9px;background:#f1f5f3;overflow:hidden}
+.wh-line{position:absolute;top:0;bottom:0;width:1px;background:#e0e8e4}
+.wh-bar{position:absolute;top:5px;bottom:5px;border-radius:7px}
+.wh-bar.day{background:linear-gradient(90deg,#f3cf72,#e2a93a);box-shadow:0 3px 10px -5px #c48a1c}
+.wh-bar.night{background:linear-gradient(90deg,#2b4373,#16264a);box-shadow:0 3px 10px -5px #16264a}
+.wh-fill{position:absolute;inset:4px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
+.wh-fill.rest{background:repeating-linear-gradient(135deg,#eef1f0 0 6px,#e6eae8 6px 12px);color:#7b8a84}
+.wh-fill.leave{background:#d6f1ec;color:#0f6f66}
+.wh-fill.none{border:1.5px dashed #cdd9d3;color:#9aa8a2;background:transparent}
+.wh-fill.todo{background:#fff3d6;color:#8a6410}
+.wh-hours{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15;min-width:0}
+.wh-hours b{font-size:13.5px;font-weight:800;color:#12332a;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wh-hours small{font-size:11.5px;font-weight:600;color:#8a9c95;white-space:nowrap}
+.wh-hours small.dim{color:#b3c0ba}
+.wh-row.k-night .wh-hours small{color:#3b5487}
+.wh-row.k-day .wh-hours small{color:#a77b14}
+.wh-skel{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.wh-skel i{height:40px;border-radius:12px;background:linear-gradient(90deg,#eef4f1,#f8fbf9,#eef4f1);background-size:200% 100%;animation:whs 1.2s linear infinite}
+@keyframes whs{to{background-position:-200% 0}}
+@media (max-width:719px){
+.wh{padding:14px}
+.wh-top{flex-direction:column}.wh-link{width:100%;justify-content:center}
+.wh-scale{display:none}
+.wh-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"d h" "t t";row-gap:7px;padding:9px 10px;background:#fbfdfc;border-color:#e8f0ec}
+.wh-day{grid-area:d;flex-direction:row;align-items:baseline;gap:6px}
+.wh-hours{grid-area:h}
+.wh-track{grid-area:t;height:24px}
+}
 
 .em{padding:26px 16px 60px;max-width:1680px;margin:0 auto;color:#12332a}
 .em-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 20px;margin-bottom:18px}
