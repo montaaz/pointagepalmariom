@@ -43,3 +43,5 @@ __pycache__/
 *.backup
 *.sql.gz
 backups/
+/.next-build/
+/.next-old/

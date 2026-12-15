@@ -12,6 +12,7 @@ import { NiceDialogs } from "@/components/nice-dialogs";
 import { NiceFile } from "@/components/nice-file";
 import { NoTeamNotice } from "@/components/no-team-notice";
 import { StaffPushPrompt } from "@/components/push-notifications";
+import { ChunkGuard } from "@/components/chunk-guard";
 
 export function Providers({ children }: { children: React.ReactNode }) {
     return (
@@ -25,6 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <NiceFile />
             <NoTeamNotice />
             <StaffPushPrompt />
+            <ChunkGuard />
         </ApolloProvider>
     );
 }

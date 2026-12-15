@@ -425,7 +425,8 @@ fi
 step "8/10 Compilation de l'application (quelques minutes)"
 as_app() { sudo -u "$APP_USER" -H bash -c "cd '$INSTALL_DIR' && $*"; }
 as_app "npm ci --no-audit --no-fund --loglevel=error"
-as_app "set -a && . ./.env && set +a && npm run build" > /tmp/pointage-build.log 2>&1 \
+# Compilation dans .next-build : l'application en ligne garde ses fichiers (.next) jusqu'au redémarrage.
+as_app "rm -rf .next-build && set -a && . ./.env && set +a && NEXT_DIST_DIR=.next-build npm run build" > /tmp/pointage-build.log 2>&1 \
   || { tail -40 /tmp/pointage-build.log; die "La compilation a échoué (journal complet : /tmp/pointage-build.log)"; }
 ok "application compilée"
 
@@ -443,6 +444,11 @@ for u in "$APP_NAME-web" "$APP_NAME-face"; do
   fi
 done
 systemctl daemon-reload
+# Nouvelle version mise en place juste avant le redémarrage. Les fichiers de page de l'ancienne
+# version restent servis 14 jours : un téléphone resté ouvert ne tombe pas sur une page d'erreur.
+as_app "if [ -d .next-build ]; then rm -rf .next-old; [ -d .next ] && mv .next .next-old; mv .next-build .next; \
+  if [ -d .next-old/static ]; then cp -an .next-old/static/. .next/static/ 2>/dev/null || true; fi; rm -rf .next-old; \
+  find .next/static -type f -mtime +14 -delete 2>/dev/null || true; fi"
 as_app "pm2 delete pointage-web pointage-face >/dev/null 2>&1 || true; pm2 start ecosystem.config.cjs >/dev/null && pm2 save >/dev/null"
 # PM2 redémarre tout seul au démarrage du serveur.
 pm2 startup systemd -u "$APP_USER" --hp "$APP_HOME" >/dev/null
