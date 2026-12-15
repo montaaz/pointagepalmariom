@@ -9,6 +9,7 @@ import {
   DEFAULT_LEAVE_DAYS_KEY, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
+import { pushToEmployee } from "@/lib/push"
 import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays } from "@/lib/forecast"
 import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
 
@@ -458,6 +459,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
         `UPDATE public.planning_changes SET status = $2, decided_by = $3, decided_at = NOW(), note = $4 WHERE id = $1 AND status = 'En attente' RETURNING id`,
         [change.id, ok ? "Validé" : "Refusé", admin.username, String(body.note || "").trim().slice(0, 500) || null])
       if (done.rows.length && ok) await applyPlanning(change.rows)
+      // L'employé qui l'a demandé depuis son téléphone est prévenu.
+      if (done.rows.length && change.source === "employe") {
+        for (const x of change.rows as any[]) {
+          if (x?.userId) pushToEmployee(Number(x.userId), {
+            title: ok ? "Planning : demande acceptée ✅" : "Planning : demande refusée",
+            body: `${String(change.label || "Votre demande de changement de planning").replace(/^Demande de [^:]+: /, "")}${String(body.note || "").trim() ? ` — ${String(body.note).trim().slice(0, 120)}` : ""}`,
+            url: "/espace", tag: `planning-${change.id}`,
+          })
+        }
+      }
       return json({ ok: true })
     }
 
@@ -521,6 +532,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
           [body.decision === "approve" ? "Congé approuvé" : "Congé refusé",
           `Demande de ${leave.type.toLowerCase()} du ${iso(start)} au ${iso(end)} : ${body.decision === "approve" ? "approuvée" : "refusée"}.`,
           leave.user_id, admin.username]).catch(() => { })
+        pushToEmployee(Number(leave.user_id), {
+          title: body.decision === "approve" ? "Congé accepté ✅" : "Congé refusé",
+          body: `${leave.type} du ${start.toLocaleDateString("fr-FR")} au ${end.toLocaleDateString("fr-FR")}${note ? ` — ${note.slice(0, 120)}` : ""}`,
+          url: "/espace", tag: `conge-${leave.id}`,
+        })
         return json({ ok: true })
       }
       if (parts[2] === "revoke") {

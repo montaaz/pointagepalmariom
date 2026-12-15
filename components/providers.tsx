@@ -11,6 +11,7 @@ import { ModuleGuard } from "@/components/module-guard";
 import { NiceDialogs } from "@/components/nice-dialogs";
 import { NiceFile } from "@/components/nice-file";
 import { NoTeamNotice } from "@/components/no-team-notice";
+import { StaffPushPrompt } from "@/components/push-notifications";
 
 export function Providers({ children }: { children: React.ReactNode }) {
     return (
@@ -23,6 +24,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <NiceDialogs />
             <NiceFile />
             <NoTeamNotice />
+            <StaffPushPrompt />
         </ApolloProvider>
     );
 }

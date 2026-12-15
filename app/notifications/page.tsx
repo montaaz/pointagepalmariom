@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Bell, Clock, DollarSign, Calendar, Settings, CheckCheck, Trash2 } from "lucide-react"
 import { gql, useQuery, useMutation } from "@apollo/client"
+import { PushCard } from "@/components/push-notifications"
 
 const GET_NOTIFICATIONS = gql`
   query GetNotifications($userId: ID, $limit: Int, $excludeMachine: Boolean, $onlyMachine: Boolean) {
@@ -217,6 +218,7 @@ function NotificationsContent() {
         </div>
 
         <div className="p-6 sm:p-8 lg:p-12 max-w-7xl mx-auto">
+          {isAdminOrManager && <PushCard kind="staff" className="mb-8 max-w-3xl" />}
           {allNotifications.length === 0 ? (
             <Card className="border-[#b9cfc4] bg-white p-12 lg:p-16 text-center shadow-md border-2">
               <Bell className="h-16 w-16 lg:h-20 lg:w-20 mx-auto mb-4 text-[#b9cfc4] opacity-30" />

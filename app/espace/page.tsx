@@ -11,6 +11,7 @@ import { askConfirm } from "@/components/nice-dialogs"
 import { FaceCamera } from "@/components/face-camera"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
+import { PushCard, PushPrompt } from "@/components/push-notifications"
 import {
   Home, CalendarDays, Palmtree, UserRound, ScanFace, LogOut, ChevronLeft, ChevronRight, Clock, Check, X,
   Eye, EyeOff, Loader2, Plus, ShieldCheck, KeyRound, AlarmClock, CalendarX2, Timer, Sparkles, Moon, Sun, FileUp,
@@ -684,6 +685,8 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
         <p className="mt-3 flex items-start gap-2 text-xs text-[#6b8279]"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1f6f54]" />Votre photo n'est pas conservée : seule une signature numérique de votre visage est enregistrée. Face ID fonctionne sur un téléphone où vous vous êtes déjà connecté une fois avec votre mot de passe.</p>
       </div>
 
+      <PushCard kind="employee" className="pe-rise" />
+
       <div className="pe-card pe-rise p-5">
         <button onClick={() => setPw(!pw)} className="flex w-full items-center gap-4 text-left">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e9f1ec] text-[#1f6f54]"><KeyRound className="h-6 w-6" /></span>
@@ -749,6 +752,7 @@ export default function EspacePage() {
       ) : (
         <div className="pe">
           <main key={tab}>{body}</main>
+          <PushPrompt kind="employee" raised />
           <nav aria-label="Navigation" className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
             <div className="pe-nav mx-auto grid max-w-md grid-cols-4 rounded-[26px] border border-white bg-white/90 p-1.5 shadow-[0_16px_40px_-12px_rgba(18,51,42,.45)] backdrop-blur-xl">
               {TABS.map(({ id, label, Icon }) => (

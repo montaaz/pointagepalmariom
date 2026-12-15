@@ -9,5 +9,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { startPointeuseSync } = await import("./lib/pointeuses")
     startPointeuseSync()
+    // Notifications push (cloche → téléphones / ordinateurs abonnés).
+    const { startPushLoop } = await import("./lib/push")
+    startPushLoop()
   }
 }
