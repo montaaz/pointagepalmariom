@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: "Palmarium Holding — Gestion des Employés",
   description: "Palmarium Holding — Plateforme de Gestion des Employés",
   icons: {
-    icon: "/images/logo.svg",
+    icon: "/images/favicon.svg",
     apple: "/push/apple-180.png?v=3",
   },
   manifest: "/manifest.webmanifest",
