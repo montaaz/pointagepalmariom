@@ -36,7 +36,7 @@ const accepted = (f: File, accept?: string) => {
 
 const CSS = `
 .nf-veil{position:fixed;inset:0;z-index:1900;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,42,28,.5);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);pointer-events:auto;animation:nf-fade .16s ease}
-.nf-box{width:100%;max-width:470px;max-height:calc(100dvh - 36px);overflow-y:auto;box-sizing:border-box;background:#fff;border:1px solid #cfe3d8;border-radius:24px;box-shadow:0 40px 80px -30px rgba(5,42,28,.7);font-family:inherit;color:#12332a;animation:nf-pop .18s cubic-bezier(.2,.9,.3,1.15)}
+.nf-box{width:100%;max-width:470px;max-height:calc(100dvh - 36px);overflow-y:auto;box-sizing:border-box;background:#fff;border:1px solid #cfe3d8;border-radius:24px;box-shadow:0 40px 80px -30px rgba(5,42,28,.7);font-family:inherit;color:#12332a;animation:nf-pop .62s var(--spring,ease) backwards,nf-blur .3s ease-out backwards}
 .nf-box button{font-family:inherit;cursor:pointer}
 .nf-head{display:flex;align-items:center;gap:12px;padding:16px 16px 16px 20px;background:linear-gradient(140deg,#052a1c,#0b5a3c);color:#fff;border-radius:23px 23px 0 0}
 .nf-head>span{flex:none;width:42px;height:42px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#e9c877}
@@ -77,10 +77,11 @@ const CSS = `
 .nf-foot button.go{border-color:#0a6a45;color:#fff;background:linear-gradient(155deg,#12a86a,#0a6a45);box-shadow:0 12px 22px -12px rgba(10,106,69,.9),inset 0 1px 0 rgba(255,255,255,.22)}
 .nf-foot button.go:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
 .nf-foot button:focus-visible,.nf-btns button:focus-visible{outline:3px solid rgba(233,200,119,.9);outline-offset:2px}
-@media (max-width:520px){.nf-veil{align-items:flex-end;padding:0}.nf-box{max-width:none;border-radius:24px 24px 0 0;border-width:1px 0 0;max-height:92dvh;animation:nf-up .2s ease}.nf-foot{padding-bottom:calc(16px + env(safe-area-inset-bottom))}.nf-drop{padding:20px 12px 18px}.nf-tip{display:none}}
+@media (max-width:520px){.nf-veil{align-items:flex-end;padding:0}.nf-box{max-width:none;border-radius:24px 24px 0 0;border-width:1px 0 0;max-height:92dvh;animation:nf-up .6s var(--spring,ease) backwards}.nf-foot{padding-bottom:calc(16px + env(safe-area-inset-bottom))}.nf-drop{padding:20px 12px 18px}.nf-tip{display:none}}
 @keyframes nf-fade{from{opacity:0}to{opacity:1}}
-@keyframes nf-pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
-@keyframes nf-up{from{transform:translateY(60px);opacity:0}to{transform:none;opacity:1}}
+@keyframes nf-pop{from{transform:scale(.7) translateY(18px)}}
+@keyframes nf-blur{from{opacity:0;filter:blur(12px)}}
+@keyframes nf-up{from{transform:translateY(100%)}}
 @media print{.nf-veil{display:none}}
 `
 

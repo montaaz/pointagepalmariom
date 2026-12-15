@@ -33,7 +33,7 @@ const GOOD = /succès|succes|enregistr|réussi|envoy|créé|mis à jour|terminé
 
 const CSS = `
 .nd-veil{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,42,28,.5);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);pointer-events:auto;animation:nd-fade .16s ease}
-.nd-box{width:100%;max-width:420px;box-sizing:border-box;background:#fff;border:1px solid #cfe3d8;border-radius:24px;padding:26px 24px 20px;box-shadow:0 40px 80px -30px rgba(5,42,28,.7);text-align:center;font-family:inherit;color:#12332a;animation:nd-pop .18s cubic-bezier(.2,.9,.3,1.2)}
+.nd-box{width:100%;max-width:420px;box-sizing:border-box;background:#fff;border:1px solid #cfe3d8;border-radius:24px;padding:26px 24px 20px;box-shadow:0 40px 80px -30px rgba(5,42,28,.7);text-align:center;font-family:inherit;color:#12332a;animation:nd-pop .62s var(--spring,ease) backwards,nd-blur .3s ease-out backwards}
 .nd-ico{width:58px;height:58px;margin:0 auto 14px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#12a86a,#0a5c3d);color:#fff;box-shadow:0 14px 24px -14px rgba(10,92,61,.9),inset 0 1px 0 rgba(255,255,255,.28)}
 .nd-ico svg{width:27px;height:27px}
 .nd-ico.red{background:linear-gradient(145deg,#ef5b4d,#b3261a);box-shadow:0 14px 24px -14px rgba(179,38,26,.9),inset 0 1px 0 rgba(255,255,255,.28)}
@@ -50,10 +50,11 @@ const CSS = `
 .nd-row button.go.red{border-color:#b3261a;background:linear-gradient(155deg,#ef5b4d,#b3261a);box-shadow:0 12px 22px -12px rgba(179,38,26,.9),inset 0 1px 0 rgba(255,255,255,.22)}
 .nd-row button.go:hover{filter:brightness(1.07)}
 .nd-row button:focus-visible{outline:3px solid rgba(233,200,119,.9);outline-offset:2px}
-@media (max-width:480px){.nd-veil{align-items:flex-end;padding:10px}.nd-box{max-width:none;border-radius:24px;padding-bottom:calc(16px + env(safe-area-inset-bottom));animation:nd-up .2s ease}}
+@media (max-width:480px){.nd-veil{align-items:flex-end;padding:10px}.nd-box{max-width:none;border-radius:24px;padding-bottom:calc(16px + env(safe-area-inset-bottom));animation:nd-up .6s var(--spring,ease) backwards}}
 @keyframes nd-fade{from{opacity:0}to{opacity:1}}
-@keyframes nd-pop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
-@keyframes nd-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes nd-pop{from{transform:scale(.7) translateY(18px)}}
+@keyframes nd-blur{from{opacity:0;filter:blur(12px)}}
+@keyframes nd-up{from{transform:translateY(110%)}}
 @media print{.nd-veil{display:none}}
 `
 

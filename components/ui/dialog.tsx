@@ -5,6 +5,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
+import { originVars, useSheetDrag, mergeRefs } from '@/lib/modal-motion'
 
 function Dialog({
   ...props
@@ -38,7 +39,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50',
+        'fixed inset-0 z-50 bg-black/50',
         className,
       )}
       {...props}
@@ -59,18 +60,25 @@ function DialogContent({
   // large modal to 512px, so drop the default cap whenever the caller sets its own width.
   const cls = typeof className === 'string' ? className : ''
   const ownsMaxWidth = /(^|\s)max-w-/.test(cls) && !/(^|\s)sm:max-w-/.test(cls)
+  // Animation : part du dernier clic ; sur téléphone, feuille du bas qu'on peut glisser pour fermer.
+  const [origin] = React.useState(originVars)
+  const sheet = useSheetDrag()
+  const { ref: callerRef, style, ...rest } = props as typeof props & { ref?: React.Ref<HTMLDivElement> }
 
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        ref={mergeRefs(sheet.ref, callerRef)}
+        style={{ ...origin, ...style }}
+        {...sheet.handlers}
         className={cn(
-          'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200',
+          'bg-background fixed top-[50%] left-[50%] z-50 grid translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg',
           ownsMaxWidth ? 'w-[calc(100%-2rem)]' : 'w-full max-w-[calc(100%-2rem)] sm:max-w-lg',
           className,
         )}
-        {...props}
+        {...rest}
       >
         {children}
         {showCloseButton && (

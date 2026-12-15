@@ -467,3 +467,48 @@ html, body {
 }
 /* Native pickers that remain (date, time, checkbox, radio): emerald instead of the browser blue */
 :root { accent-color: #0f7a50; }
+
+/* ───────────── Fenêtres : animation commune (toutes les fenêtres du projet) ─────────────
+ * Ouverture : la fenêtre part de l'endroit du clic (--fx/--fy, posés par lib/modal-motion.ts),
+ * passe du flou au net et se pose avec un ressort (courbe linear()). Le contenu arrive ensuite
+ * de bas en haut, élément après élément. Sur téléphone : feuille qui monte du bas. */
+:root{
+  --spring: linear(0, 0.038, 0.131, 0.251, 0.38, 0.505, 0.618, 0.716, 0.798, 0.864, 0.915, 0.953, 0.98, 0.998, 1.01, 1.016, 1.019, 1.02, 1.019, 1.017, 1.014, 1.012, 1.009, 1.007, 1.005, 1.004, 1.002, 1.001, 1);
+  --spring-bouncy: linear(0, 0.032, 0.113, 0.225, 0.351, 0.482, 0.606, 0.72, 0.818, 0.9, 0.964, 1.013, 1.047, 1.069, 1.08, 1.084, 1.081, 1.074, 1.065, 1.054, 1.043, 1.033, 1.024, 1.015, 1.008, 1.003, 0.999, 0.996, 0.994, 0.993, 0.994, 0.996, 0.998, 1);
+}
+@keyframes dlg-move{from{transform:translate(var(--fx,0px),var(--fy,24px)) scale(.62)}}
+@keyframes dlg-fade{from{opacity:0;filter:blur(14px)}}
+@keyframes dlg-out{to{opacity:0;transform:scale(.95) translateY(10px);filter:blur(6px)}}
+@keyframes dlg-child{from{opacity:0;transform:translateY(14px)}}
+@keyframes dlg-veil-in{from{opacity:0}}
+@keyframes dlg-veil-out{to{opacity:0}}
+@keyframes dlg-sheet-in{from{transform:translateY(100%)}}
+@keyframes dlg-sheet-out{to{transform:translateY(100%)}}
+
+[data-slot="dialog-overlay"],[data-slot="alert-dialog-overlay"]{background-color:rgba(6,30,22,.46)!important;-webkit-backdrop-filter:blur(8px) saturate(1.15)!important;backdrop-filter:blur(8px) saturate(1.15)!important}
+[data-slot="dialog-overlay"][data-state="open"],[data-slot="alert-dialog-overlay"][data-state="open"]{animation:dlg-veil-in .35s ease-out backwards!important}
+[data-slot="dialog-overlay"][data-state="closed"],[data-slot="alert-dialog-overlay"][data-state="closed"]{animation:dlg-veil-out .22s ease-in forwards!important}
+
+[data-slot="dialog-content"][data-state="open"],[data-slot="alert-dialog-content"][data-state="open"]{animation:dlg-move .72s var(--spring) backwards,dlg-fade .34s cubic-bezier(.2,.8,.2,1) backwards!important}
+[data-slot="dialog-content"][data-state="closed"],[data-slot="alert-dialog-content"][data-state="closed"]{animation:dlg-out .2s cubic-bezier(.4,0,1,1) forwards!important}
+[data-slot="dialog-content"][data-state="open"]>*:not([data-slot="dialog-close"]),[data-slot="alert-dialog-content"][data-state="open"]>*{animation:dlg-child .55s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:.12s}
+[data-slot="dialog-content"][data-state="open"]>:nth-child(2),[data-slot="alert-dialog-content"][data-state="open"]>:nth-child(2){animation-delay:.17s}
+[data-slot="dialog-content"][data-state="open"]>:nth-child(3),[data-slot="alert-dialog-content"][data-state="open"]>:nth-child(3){animation-delay:.22s}
+[data-slot="dialog-content"][data-state="open"]>:nth-child(4),[data-slot="alert-dialog-content"][data-state="open"]>:nth-child(4){animation-delay:.27s}
+[data-slot="dialog-content"][data-state="open"]>:nth-child(n+5),[data-slot="alert-dialog-content"][data-state="open"]>:nth-child(n+5){animation-delay:.32s}
+
+@media (max-width:639px){
+  [data-slot="dialog-content"]:not(.bg-transparent):not(.no-sheet),[data-slot="alert-dialog-content"]{
+    top:auto!important;bottom:0!important;left:0!important;right:0!important;translate:none!important;margin:0!important;
+    width:100%!important;max-width:100%!important;max-height:94dvh!important;overflow-y:auto!important;overscroll-behavior:contain;
+    border-radius:26px 26px 0 0!important;border-bottom-width:0!important;
+    padding-bottom:max(env(safe-area-inset-bottom),0px);
+  }
+  [data-slot="dialog-content"]:not(.bg-transparent):not(.no-sheet)[data-state="open"],[data-slot="alert-dialog-content"][data-state="open"]{animation:dlg-sheet-in .62s var(--spring) backwards,dlg-veil-in .2s ease-out backwards!important}
+  [data-slot="dialog-content"]:not(.bg-transparent):not(.no-sheet)[data-state="closed"],[data-slot="alert-dialog-content"][data-state="closed"]{animation:dlg-sheet-out .24s cubic-bezier(.4,0,1,1) forwards!important}
+  [data-slot="dialog-content"]:not(.bg-transparent):not(.no-sheet)::before,[data-slot="alert-dialog-content"]::before{content:"";position:absolute;top:7px;left:50%;z-index:60;width:42px;height:5px;margin-left:-21px;border-radius:9px;background:rgba(120,135,130,.55);pointer-events:none}
+}
+@media (prefers-reduced-motion:reduce){
+  [data-slot="dialog-content"],[data-slot="alert-dialog-content"],[data-slot="dialog-overlay"],[data-slot="alert-dialog-overlay"],
+  [data-slot="dialog-content"]>*,[data-slot="alert-dialog-content"]>*{animation-duration:.01ms!important;animation-delay:0s!important}
+}

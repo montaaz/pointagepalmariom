@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
-import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, RotateCcw } from "lucide-react"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useState, useMemo, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
@@ -299,6 +299,9 @@ function EmployeesContent() {
       zktecoId: p.user.zktime_id?.toString() || "",
       // Présent = a pointé aujourd'hui et sa dernière empreinte est une entrée (calculé par le serveur).
       status: p.atWork ? "IN" : "OUT",
+      clockIn: p.clockIn || "",
+      clockOut: p.clockOut || "",
+      dayState: p.state || "",
       baseSalary: p.user.base_salary || 0,
       photo: p.user.photo || "",
       is_blocked: !!p.user.is_blocked,
@@ -1047,9 +1050,9 @@ function EmployeesContent() {
 
       {/* View Profile Dialog : badge professionnel */}
       <Dialog open={showProfileDialog} onOpenChange={setShowProfileDialog}>
-        <DialogContent showCloseButton={false} aria-describedby={undefined} className="em-badge max-w-[94vw]">
+        <DialogContent showCloseButton={false} aria-describedby={undefined} className="em-pro max-w-[95vw]">
           {selectedEmployee && (
-            <EmployeeBadge
+            <EmployeeProfile
               key={selectedEmployee.id}
               e={selectedEmployee}
               seeSalary={!!(currentUser?.role === 'admin' || permissions.employees?.view_salary)}
@@ -1135,132 +1138,155 @@ function EmployeesContent() {
 const WH_DAYS = [["lun", "Lundi"], ["mar", "Mardi"], ["mer", "Mercredi"], ["jeu", "Jeudi"], ["ven", "Vendredi"], ["sam", "Samedi"], ["dim", "Dimanche"]] as const
 
 /** The employee's hours of this week, read from the planning. Read-only: the planning is the only place where hours are set. */
-/* ───────────────────────── Badge professionnel (fiche employé) ─────────────────────────
- * Carte 3D suspendue à un cordon : elle tombe en se balançant à l'ouverture, suit la souris
- * (inclinaison + reflet holographique) et se retourne pour montrer les détails. */
-const BADGE_ROLES: Record<string, string> = { admin: "Administrateur", manager: "Gérant", user: "Employé" }
+/* ───────────────────────── Fiche employé : badge professionnel ─────────────────────────
+ * Ordinateur : badge 3D sur un panneau sombre à gauche (il se tourne vers vous à l'ouverture,
+ * suit la souris avec un reflet métallisé), détails à droite.
+ * Téléphone : feuille du bas, badge horizontal en haut, détails en dessous. */
+const PF_ROLES: Record<string, string> = { admin: "Administrateur", manager: "Gérant", user: "Employé" }
+const PF_DAY: Record<string, string> = { "Présent": "À l'heure", "Retard": "En retard", "Absent": "Absent", "Repos": "Repos", "Non Connecté": "Pas encore pointé", "Missing_Exit": "Sortie manquante" }
 
-function badgeBars(seed: string) {
-  let h = 2166136261
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  const bars: { x: number; w: number }[] = []
-  let x = 0
-  for (let i = 0; i < 44; i++) {
-    h = Math.imul(h ^ (h >>> 13), 1274126177)
-    const w = 1 + (Math.abs(h) % 3), gap = 1 + (Math.abs(h >> 5) % 2)
-    bars.push({ x, w }); x += w + gap
-  }
-  return { bars, width: x }
-}
-
-function EmployeeBadge({ e, seeSalary, cin, loadingCin, onClose, onEdit, onViewCin }: {
+function EmployeeProfile({ e, seeSalary, cin, loadingCin, onClose, onEdit, onViewCin }: {
   e: any; seeSalary: boolean; cin: any; loadingCin: boolean
   onClose: () => void; onEdit: () => void; onViewCin: (src: string) => void
 }) {
-  const [flipped, setFlipped] = useState(false)
   const tilt = useRef<HTMLDivElement>(null)
+  const [copied, setCopied] = useState<string | null>(null)
   const hasDept = !!e.department && e.department !== "Non assigné"
-  const num = String(e.zktecoId || e.id || "").padStart(6, "0")
-  const code = useMemo(() => badgeBars(`${e.id}-${e.zktecoId}-${e.name}`), [e.id, e.zktecoId, e.name])
   const present = e.status === "IN"
+  const role = PF_ROLES[e.role] || e.role
+  const num = String(e.zktecoId || e.id || "").padStart(6, "0")
 
   const move = (ev: React.PointerEvent<HTMLDivElement>) => {
     if (ev.pointerType !== "mouse" || !tilt.current) return
     const r = tilt.current.getBoundingClientRect()
     const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height
     const s = tilt.current.style
-    s.setProperty("--rx", `${((0.5 - y) * 16).toFixed(2)}deg`)
-    s.setProperty("--ry", `${((x - 0.5) * 20).toFixed(2)}deg`)
-    s.setProperty("--mx", `${(x * 100).toFixed(1)}%`)
-    s.setProperty("--my", `${(y * 100).toFixed(1)}%`)
-    s.setProperty("--glow", "1")
+    s.setProperty("--pf-rx", `${((0.5 - y) * 14).toFixed(2)}deg`)
+    s.setProperty("--pf-ry", `${((x - 0.5) * 18).toFixed(2)}deg`)
+    s.setProperty("--pf-mx", `${(x * 100).toFixed(1)}%`)
+    s.setProperty("--pf-my", `${(y * 100).toFixed(1)}%`)
+    s.setProperty("--pf-hover", "1")
   }
   const leave = () => {
     const s = tilt.current?.style; if (!s) return
-    s.setProperty("--rx", "0deg"); s.setProperty("--ry", "0deg"); s.setProperty("--glow", "0")
+    s.setProperty("--pf-rx", "0deg"); s.setProperty("--pf-ry", "0deg"); s.setProperty("--pf-hover", "0")
   }
-  const row = (icon: React.ReactNode, label: string, value: React.ReactNode, empty = false, i = 0) => (
-    <div className={cn("bd-row", empty && "empty")} style={{ ["--i" as any]: i }}>
-      <span>{icon}</span><div><dt>{label}</dt><dd>{value}</dd></div>
-    </div>
-  )
+  const copy = (key: string, value: string) => {
+    navigator.clipboard?.writeText(value).then(() => { setCopied(key); setTimeout(() => setCopied((k) => (k === key ? null : k)), 1400) }).catch(() => { })
+  }
+  let i = 0
+  const nx = () => ({ ["--i" as any]: i++ })
+
+  const contact = [
+    { k: "mail", icon: <Mail />, label: "E-mail", value: e.email, href: e.email ? `mailto:${e.email}` : "" },
+    { k: "tel", icon: <Phone />, label: "Téléphone", value: e.phone, href: e.phone ? `tel:${e.phone}` : "" },
+    { k: "cin", icon: <CreditCard />, label: "CIN", value: e.cin, href: "" },
+  ]
+  const work = [
+    { icon: <Fingerprint />, label: "ID pointeuse", value: e.zktecoId ? `#${e.zktecoId}` : "", tone: "gold" },
+    { icon: <ShieldCheck />, label: "CNSS", value: e.cnss, tone: "green" },
+    { icon: <DollarSign />, label: "Salaire de base", value: seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString("fr-FR")} TND` : "") : "••••••", tone: "gold" },
+    {
+      icon: <Clock />, label: "Horaire", tone: "green",
+      value: e.isCoupure ? `${e.p1_in?.slice(0, 5)}–${e.p1_out?.slice(0, 5)} · ${e.p2_in?.slice(0, 5)}–${e.p2_out?.slice(0, 5)}` : e.isFixed ? "Planning hebdomadaire" : "",
+      sub: e.isCoupure ? "Mode coupure" : e.isFixed ? "Mode fixe" : "",
+    },
+  ]
 
   return (
-    <div className={cn("bd-stage", e.is_blocked && "off")}>
-      <button type="button" className="bd-x" onClick={onClose} aria-label="Fermer"><X /></button>
-      <div className="bd-swing">
-        <div className="bd-cord" aria-hidden><i /></div>
-        <div className="bd-clip" aria-hidden><i /></div>
-        <div className="bd-tilt" ref={tilt} onPointerMove={move} onPointerLeave={leave}>
-          <div className={cn("bd-card", flipped && "flip")}>
-            {/* ── Recto : le badge ── */}
-            <div className="bd-face bd-front" onClick={() => setFlipped(true)} role="button" tabIndex={-1} aria-label="Voir les détails">
-              <span className="bd-slot" aria-hidden />
-              <div className="bd-top">
-                <div><b>PALMARIOM</b><small>Badge professionnel</small></div>
-                <span className="bd-chip" aria-hidden><i /><i /><i /><i /></span>
-              </div>
-              <div className="bd-photo">
-                <div>{e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}</div>
-                <i className={cn(present && "in")} title={present ? "Présent" : "Absent"} />
-              </div>
-              <DialogTitle asChild><h2 className="bd-name">{e.name}</h2></DialogTitle>
-              <p className="bd-role">{BADGE_ROLES[e.role] || e.role}</p>
-              <p className={cn("bd-dept", !hasDept && "dim")}><Building2 />{hasDept ? e.department : "Sans département"}</p>
-              <div className="bd-meta">
-                <div><small>ID pointeuse</small><b>{e.zktecoId ? `#${e.zktecoId}` : "—"}</b></div>
-                <div><small>Statut</small><b className={cn(present ? "in" : "out")}>{present ? "Présent" : "Absent"}</b></div>
-              </div>
-              <div className="bd-code">
-                <svg viewBox={`0 0 ${code.width} 30`} preserveAspectRatio="none" aria-hidden>
-                  {code.bars.map((b, i) => <rect key={i} x={b.x} y="0" width={b.w} height="30" />)}
-                </svg>
-                <span>N° {num}</span>
-              </div>
-              <span className="bd-seal" aria-hidden><ShieldCheck /></span>
-              {e.is_blocked && <span className="bd-stamp">Accès bloqué</span>}
-              <span className="bd-holo" aria-hidden />
-              <span className="bd-sheen" aria-hidden />
+    <div className={cn("pf", e.is_blocked && "off")}>
+      {/* ── Le badge ── */}
+      <aside className="pf-side">
+        <span className="pf-aura" aria-hidden />
+        <div className="pf-tilt" ref={tilt} onPointerMove={move} onPointerLeave={leave}>
+          <div className="pf-card">
+            <div className="pf-ct">
+              <b>PALMARIOM</b>
+              <span className={cn("pf-live", present && "in")}><i />{present ? "En poste" : "Hors poste"}</span>
             </div>
-
-            {/* ── Verso : les détails ── */}
-            <div className="bd-face bd-back">
-              <span className="bd-slot" aria-hidden />
-              <div className="bd-bhead">
-                <small>Détails de l'employé</small>
-                <b>{e.name}</b>
-              </div>
-              <dl className="bd-list">
-                {row(<Mail />, "E-mail", e.email ? <a href={`mailto:${e.email}`}>{e.email}</a> : <em>Non renseigné</em>, !e.email, 0)}
-                {row(<Phone />, "Téléphone", e.phone ? <a href={`tel:${e.phone}`}>{e.phone}</a> : <em>Non renseigné</em>, !e.phone, 1)}
-                {row(<CreditCard />, "CIN", e.cin || <em>Non renseigné</em>, !e.cin, 2)}
-                {row(<ShieldCheck />, "CNSS", e.cnss || <em>Non défini</em>, !e.cnss, 3)}
-                {row(<DollarSign />, "Salaire de base", seeSalary ? (e.baseSalary > 0 ? `${e.baseSalary.toLocaleString("fr-FR")} TND` : <em>Non défini</em>) : "••••••", seeSalary && !(e.baseSalary > 0), 4)}
-                {row(<Clock />, "Horaire", e.isCoupure
-                  ? <>{e.p1_in?.slice(0, 5)}–{e.p1_out?.slice(0, 5)} · {e.p2_in?.slice(0, 5)}–{e.p2_out?.slice(0, 5)}</>
-                  : e.isFixed ? "Planning hebdomadaire" : <em>Non défini</em>, !(e.isFixed || e.isCoupure), 5)}
-              </dl>
-              {(cin?.cin_photo_front || cin?.cin_photo_back) && (
-                <div className="bd-docs">
-                  {cin.cin_photo_front && <button type="button" onClick={(ev) => { ev.stopPropagation(); onViewCin(cin.cin_photo_front) }}><img src={cin.cin_photo_front} alt="CIN recto" /><span>Recto</span></button>}
-                  {cin.cin_photo_back && <button type="button" onClick={(ev) => { ev.stopPropagation(); onViewCin(cin.cin_photo_back) }}><img src={cin.cin_photo_back} alt="CIN verso" /><span>Verso</span></button>}
-                </div>
-              )}
-              {loadingCin && <p className="bd-load"><Loader2 className="animate-spin" />Chargement des documents…</p>}
-              <span className="bd-holo" aria-hidden />
+            <div className="pf-photo">{e.photo ? <img src={e.photo} alt="" /> : <span>{e.name.charAt(0).toUpperCase()}</span>}</div>
+            <div className="pf-id">
+              <p className="pf-cn">{e.name}</p>
+              <p className="pf-cr">{role}</p>
+              <p className={cn("pf-cd", !hasDept && "dim")}>{hasDept ? e.department : "Sans département"}</p>
             </div>
+            <div className="pf-cf">
+              <div><small>ID pointeuse</small><b>{e.zktecoId ? `#${e.zktecoId}` : "—"}</b></div>
+              <div><small>N° badge</small><b>{num}</b></div>
+            </div>
+            <span className="pf-foil" aria-hidden />
+            <span className="pf-shine" aria-hidden />
+            {e.is_blocked && <span className="pf-stamp">Accès bloqué</span>}
           </div>
         </div>
-      </div>
+        <p className="pf-cap">Badge professionnel</p>
+      </aside>
 
-      <div className="bd-actions">
-        <button type="button" onClick={() => setFlipped((f) => !f)} style={{ ["--i" as any]: 0 }}>
-          <RotateCcw />{flipped ? "Voir le badge" : "Voir les détails"}
-        </button>
-        {e.phone && <a href={`tel:${e.phone}`} style={{ ["--i" as any]: 1 }}><Phone />Appeler</a>}
-        {e.email && <a href={`mailto:${e.email}`} style={{ ["--i" as any]: 2 }}><Mail />Écrire</a>}
-        <button type="button" className="go" onClick={onEdit} style={{ ["--i" as any]: 3 }}><Edit />Modifier</button>
-      </div>
+      {/* ── Les détails ── */}
+      <section className="pf-main">
+        <header className="pf-head" style={nx()}>
+          <div className="pf-ht">
+            <p className="pf-eye">Fiche employé</p>
+            <DialogTitle asChild><h2>{e.name}</h2></DialogTitle>
+            <div className="pf-tags">
+              <span>{role}</span>
+              <span className={cn(!hasDept && "dim")}><Building2 />{hasDept ? e.department : "Sans département"}</span>
+              <span className={cn("st", present ? "in" : "out")}><i />{present ? "Présent" : "Absent"}</span>
+            </div>
+          </div>
+          <button type="button" className="pf-x" onClick={onClose} aria-label="Fermer"><X /></button>
+        </header>
+
+        <div className="pf-acts" style={nx()}>
+          <button type="button" className="go" onClick={onEdit}><Edit />Modifier la fiche</button>
+          {e.phone && <a href={`tel:${e.phone}`}><Phone />Appeler</a>}
+          {e.email && <a href={`mailto:${e.email}`}><Mail />Écrire</a>}
+        </div>
+
+        <div className="pf-today" style={nx()}>
+          <div><small>Arrivée</small><b>{e.clockIn || "—"}</b></div>
+          <div><small>Départ</small><b>{e.clockOut || "—"}</b></div>
+          <div className={cn("state", e.dayState === "Retard" && "late", (e.dayState === "Présent") && "ok")}><small>Aujourd'hui</small><b>{PF_DAY[e.dayState] || e.dayState || "—"}</b></div>
+        </div>
+
+        <h3 className="pf-sec" style={nx()}>Coordonnées</h3>
+        <div className="pf-list">
+          {contact.map((c) => (
+            <div key={c.k} className={cn("pf-row", !c.value && "empty")} style={nx()}>
+              <span className="ic">{c.icon}</span>
+              <div><small>{c.label}</small>{c.value ? (c.href ? <a href={c.href}>{c.value}</a> : <b>{c.value}</b>) : <em>Non renseigné</em>}</div>
+              {c.value && (
+                <button type="button" className={cn("cp", copied === c.k && "done")} onClick={() => copy(c.k, c.value)} aria-label={`Copier ${c.label}`}>
+                  {copied === c.k ? <Check /> : <Copy />}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <h3 className="pf-sec" style={nx()}>Travail</h3>
+        <div className="pf-grid">
+          {work.map((w) => (
+            <div key={w.label} className={cn("pf-tile", !w.value && "empty")} data-tone={w.tone} style={nx()}>
+              <span className="ic">{w.icon}</span>
+              <small>{w.label}</small>
+              <b>{w.value || <em>Non défini</em>}</b>
+              {w.sub && <i>{w.sub}</i>}
+            </div>
+          ))}
+        </div>
+
+        {(cin?.cin_photo_front || cin?.cin_photo_back) && (
+          <>
+            <h3 className="pf-sec" style={nx()}>Carte d'identité</h3>
+            <div className="pf-docs" style={nx()}>
+              {cin.cin_photo_front && <button type="button" onClick={() => onViewCin(cin.cin_photo_front)}><img src={cin.cin_photo_front} alt="CIN recto" /><span>Recto</span></button>}
+              {cin.cin_photo_back && <button type="button" onClick={() => onViewCin(cin.cin_photo_back)}><img src={cin.cin_photo_back} alt="CIN verso" /><span>Verso</span></button>}
+            </div>
+          </>
+        )}
+        {loadingCin && <p className="pf-load"><Loader2 className="animate-spin" />Chargement des documents…</p>}
+      </section>
     </div>
   )
 }
@@ -1576,8 +1602,6 @@ const EM_CSS = `
 @keyframes emFill{from{width:0}}
 @keyframes emFade{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
 @keyframes emWiggle{0%,100%{transform:none}30%{transform:translateY(-3px) rotate(-6deg)}60%{transform:translateY(-1px) rotate(4deg)}}
-body:has(.em-prof[data-state="open"],.em-form[data-state="open"]) [data-slot="dialog-overlay"]{background:rgba(3,28,19,.5)!important;-webkit-backdrop-filter:blur(7px) saturate(1.2);backdrop-filter:blur(7px) saturate(1.2)}
-.em-prof[data-state="open"],.em-form[data-state="open"]{animation:emPop .55s cubic-bezier(.2,.9,.25,1) both!important}
 .ep-head:before,.ef-head:before{animation:emFloat 9s ease-in-out infinite}
 .ep-shine{position:absolute!important;z-index:0!important;top:0;bottom:0;left:0;width:38%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent);animation:emSweep 1.4s .35s cubic-bezier(.4,0,.2,1) both;pointer-events:none}
 .ep-ava{animation:emAva .7s .12s cubic-bezier(.2,.9,.3,1.2) both}
@@ -1682,99 +1706,130 @@ body:has(.em-prof[data-state="open"],.em-form[data-state="open"]) [data-slot="di
 @media (prefers-reduced-motion:reduce){
 .em-prof,.em-form,.em-prof *,.em-form *,.em-prof *:before,.em-form *:before{animation:none!important;transition:none!important}
 }
-/* ── Badge professionnel ── */
-@property --rx{syntax:"<angle>";inherits:true;initial-value:0deg}
-@property --ry{syntax:"<angle>";inherits:true;initial-value:0deg}
-@keyframes bdDrop{0%{transform:translateY(-115vh) rotate(0)}48%{transform:translateY(14px) rotate(7deg)}60%{transform:translateY(-6px) rotate(-6deg)}72%{transform:translateY(2px) rotate(4deg)}84%{transform:rotate(-2deg)}93%{transform:rotate(1deg)}100%{transform:none}}
-@keyframes bdSheen{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(330%) skewX(-20deg)}}
-@keyframes bdUp{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
-@keyframes bdSeal{to{transform:rotate(360deg)}}
-@keyframes bdDot{0%,100%{box-shadow:0 0 0 3px rgba(63,240,160,.35)}50%{box-shadow:0 0 0 8px rgba(63,240,160,0)}}
-@keyframes bdIdle{0%,100%{transform:rotate(-.6deg)}50%{transform:rotate(.6deg)}}
-body:has(.em-badge[data-state="open"]) [data-slot="dialog-overlay"]{background:radial-gradient(ellipse at 50% 28%,rgba(18,120,78,.45),rgba(2,16,11,.9) 70%)!important;-webkit-backdrop-filter:blur(10px) saturate(1.25);backdrop-filter:blur(10px) saturate(1.25)}
-.em-badge{background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;outline:none!important;padding:0!important;max-width:min(560px,96vw)!important;width:94vw!important;overflow:visible!important;max-height:none!important;top:52%!important}
-.em-badge[data-state="open"]{animation:none!important}
-.bd-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px;color:#fff;--gold:#e9c877}
-.bd-x{position:absolute;top:-4px;right:calc(50% - min(170px,41vw) - 58px);z-index:20;width:44px;height:44px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .15s,transform .15s;animation:bdUp .4s .3s both}
-.bd-x:hover{background:rgba(255,255,255,.22);transform:rotate(90deg)}.bd-x svg{width:20px;height:20px}
-.bd-swing{position:relative;display:flex;flex-direction:column;align-items:center;transform-origin:50% -60px;animation:bdDrop 1.25s cubic-bezier(.3,.7,.3,1) both,bdIdle 6s 1.4s ease-in-out infinite}
-.bd-cord{position:absolute;bottom:100%;left:50%;width:30px;height:100vh;margin-left:-15px;margin-bottom:-6px;background:linear-gradient(90deg,#063a27,#0f7a50 30%,#12a86a 50%,#0f7a50 70%,#063a27);box-shadow:0 0 20px rgba(0,0,0,.4);overflow:hidden}
-.bd-cord i{position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 22px,rgba(233,200,119,.55) 22px 24px,transparent 24px 46px)}
-.bd-clip{position:relative;z-index:2;width:54px;height:30px;margin-bottom:-10px;border-radius:10px 10px 14px 14px;background:linear-gradient(180deg,#f8f4e6,#c9c2a8 45%,#8f8a77 55%,#e8e2cc);box-shadow:0 6px 12px -4px rgba(0,0,0,.6),inset 0 1px 0 #fff}
-.bd-clip i{position:absolute;left:50%;bottom:-14px;width:20px;height:22px;margin-left:-10px;border:3px solid #cfc8b0;border-top:0;border-radius:0 0 10px 10px}
-.bd-tilt{--rx:0deg;--ry:0deg;--mx:50%;--my:30%;--glow:0;perspective:1200px;width:min(340px,82vw);transition:--rx .5s cubic-bezier(.2,.8,.2,1),--ry .5s cubic-bezier(.2,.8,.2,1)}
-.bd-card{position:relative;width:100%;aspect-ratio:54/86;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(calc(var(--ry) + 0deg));transition:transform .9s cubic-bezier(.2,.85,.25,1.1)}
-.bd-card.flip{transform:rotateX(var(--rx)) rotateY(calc(var(--ry) + 180deg))}
-.bd-face{position:absolute;inset:0;border-radius:26px;overflow:hidden;-webkit-backface-visibility:hidden;backface-visibility:hidden;padding:30px 24px 20px;display:flex;flex-direction:column;align-items:center;background:
-  radial-gradient(circle at 18% 12%,rgba(233,200,119,.22),transparent 38%),
-  repeating-radial-gradient(circle at 50% 120%,rgba(255,255,255,.035) 0 1px,transparent 1px 9px),
-  linear-gradient(160deg,#052d1f 0%,#0a5a3c 55%,#0d7049 100%);
-  box-shadow:0 0 0 1.5px rgba(233,200,119,.75),0 0 0 6px rgba(255,255,255,.06),0 50px 90px -30px rgba(0,0,0,.85),0 0 calc(var(--glow) * 60px) rgba(63,240,160,.25)}
-.bd-face:before{content:"";position:absolute;inset:8px;border-radius:20px;border:1px solid rgba(233,200,119,.28);pointer-events:none}
-.bd-front{cursor:pointer}
-.bd-back{transform:rotateY(180deg);align-items:stretch;padding:30px 20px 18px}
-.bd-stage.off .bd-face{background:linear-gradient(160deg,#1f2624,#3b4643 60%,#4d5955);box-shadow:0 0 0 1.5px rgba(200,200,200,.5),0 50px 90px -30px rgba(0,0,0,.85)}
-.bd-slot{position:absolute;top:12px;left:50%;width:58px;height:9px;margin-left:-29px;border-radius:9px;background:rgba(0,0,0,.55);box-shadow:inset 0 2px 3px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.12)}
-.bd-top{width:100%;display:flex;align-items:center;justify-content:space-between;margin-top:6px}
-.bd-top b{display:block;font-size:15px;font-weight:900;letter-spacing:.32em;background:linear-gradient(90deg,#f6e3a8,#c9a03d,#f6e3a8);-webkit-background-clip:text;background-clip:text;color:transparent}
-.bd-top small{display:block;margin-top:2px;font-size:9.5px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:rgba(255,255,255,.6)}
-.bd-chip{width:40px;height:30px;border-radius:7px;background:linear-gradient(135deg,#f3dc95,#b8892b 50%,#f0d58c);display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:5px;box-shadow:inset 0 0 0 1px rgba(90,60,0,.4)}
-.bd-chip i{border:1px solid rgba(90,60,0,.45);border-radius:2px}
-.bd-photo{position:relative;margin-top:20px;animation:bdUp .6s .9s both}
-.bd-photo>div{width:128px;height:128px;border-radius:36px;padding:4px;background:conic-gradient(from 210deg,#f6e3a8,#b8892b,#f6e3a8,#8a6512,#f6e3a8);box-shadow:0 22px 40px -20px rgba(0,0,0,.9)}
-.bd-photo img,.bd-photo span{width:100%;height:100%;border-radius:32px;object-fit:cover;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#12a86a,#0a5c3d);font-size:56px;font-weight:900;color:#fff;border:3px solid #052d1f}
-.bd-photo>i{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:50%;background:#7b8a84;border:4px solid #063a27}
-.bd-photo>i.in{background:#3ff0a0;animation:bdDot 1.8s ease-in-out infinite}
-.bd-name{margin:16px 0 0;max-width:100%;text-align:center;font-size:25px;font-weight:900;line-height:1.15;letter-spacing:-.01em;color:#fff;overflow-wrap:anywhere;text-shadow:0 2px 12px rgba(0,0,0,.4);animation:bdUp .55s 1s both}
-.bd-role{margin:6px 0 0;font-size:11.5px;font-weight:800;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);animation:bdUp .55s 1.06s both}
-.bd-dept{margin:12px 0 0;display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);font-size:13px;font-weight:800;animation:bdUp .55s 1.12s both}
-.bd-dept svg{width:14px;height:14px;color:var(--gold)}
-.bd-dept.dim{border-style:dashed;color:rgba(255,255,255,.65)}
-.bd-meta{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto;animation:bdUp .55s 1.18s both}
-.bd-meta>div{padding:9px 12px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.1)}
-.bd-meta small{display:block;font-size:9.5px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.55)}
-.bd-meta b{display:block;margin-top:2px;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;color:#fff}
-.bd-meta b.in{color:#7dffc4}.bd-meta b.out{color:rgba(255,255,255,.75)}
-.bd-code{width:100%;margin-top:12px;padding:9px 12px 7px;border-radius:12px;background:#f7f3e6;color:#062a1d;display:flex;flex-direction:column;align-items:center;gap:3px;animation:bdUp .55s 1.24s both}
-.bd-code svg{width:100%;height:30px;fill:#062a1d}
-.bd-code span{font:800 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.3em}
-.bd-seal{position:absolute;right:16px;top:118px;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:conic-gradient(#ff9ad5,#9ad0ff,#a6ffcb,#fff3a0,#ff9ad5);opacity:.85;box-shadow:inset 0 0 0 3px rgba(255,255,255,.4);animation:bdSeal 8s linear infinite}
-.bd-seal svg{width:20px;height:20px;color:#063a27;animation:bdSeal 8s linear infinite reverse}
-.bd-stamp{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);padding:6px 18px;border:3px solid #ef5b4d;border-radius:10px;color:#ff7a6e;font-size:20px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;background:rgba(40,0,0,.25)}
-.bd-holo{position:absolute;inset:0;pointer-events:none;border-radius:inherit;mix-blend-mode:color-dodge;opacity:calc(.18 + var(--glow) * .3);transition:opacity .4s;background:
-  radial-gradient(circle at var(--mx) var(--my),rgba(255,255,255,.55),transparent 42%),
-  linear-gradient(115deg,transparent 20%,rgba(255,154,213,.35) 36%,rgba(154,208,255,.35) 46%,rgba(166,255,203,.35) 56%,transparent 72%);
-  background-size:100% 100%,240% 240%;background-position:0 0,var(--mx) var(--my)}
-.bd-sheen{position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);animation:bdSheen 1.3s 1.25s cubic-bezier(.4,0,.2,1) both}
-.bd-bhead{text-align:center;margin:6px 0 12px}
-.bd-bhead small{display:block;font-size:10px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:var(--gold)}
-.bd-bhead b{display:block;margin-top:4px;font-size:18px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bd-list{flex:1 1 auto;margin:0;display:flex;flex-direction:column;gap:7px;min-height:0;overflow:auto;scrollbar-width:none}
-.bd-row{display:flex;align-items:center;gap:11px;padding:8px 11px;border-radius:14px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.09)}
-.bd-card.flip .bd-row{animation:bdUp .45s both;animation-delay:calc(var(--i) * 60ms + .35s)}
-.bd-row>span{flex:none;width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,rgba(233,200,119,.28),rgba(233,200,119,.1));color:var(--gold)}
-.bd-row>span svg{width:15px;height:15px}
-.bd-row>div{min-width:0}
-.bd-row dt{font-size:9.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.55)}
-.bd-row dd{margin:1px 0 0;font-size:14px;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bd-row dd a{color:#fff;text-decoration:none}.bd-row dd a:hover{color:var(--gold);text-decoration:underline}
-.bd-row dd em{font-style:normal;color:rgba(255,255,255,.45)}
-.bd-row.empty{border-style:dashed;background:transparent}
-.bd-docs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;flex:none}
-.bd-docs button{position:relative;padding:0;border:1px solid rgba(233,200,119,.4);border-radius:12px;overflow:hidden;aspect-ratio:16/10;background:#000;cursor:zoom-in;transition:transform .2s}
-.bd-docs button:hover{transform:scale(1.04)}
-.bd-docs img{width:100%;height:100%;object-fit:cover;display:block}
-.bd-docs span{position:absolute;left:6px;bottom:6px;padding:2px 8px;border-radius:999px;background:rgba(5,42,28,.8);color:var(--gold);font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
-.bd-load{display:flex;align-items:center;justify-content:center;gap:7px;margin:10px 0 0;font-size:12.5px;color:rgba(255,255,255,.7)}.bd-load svg{width:15px;height:15px}
-.bd-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin-top:6px}
-.bd-actions>*{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 17px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font:inherit;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .15s,transform .15s,box-shadow .15s;animation:bdUp .5s both;animation-delay:calc(var(--i) * 70ms + 1.3s)}
-.bd-actions>*:hover{background:rgba(255,255,255,.2);transform:translateY(-2px)}
-.bd-actions svg{width:16px;height:16px}
-.bd-actions .go{border-color:#c9a03d;background:linear-gradient(145deg,#f0d58c,#c9a03d);color:#3d2f05;box-shadow:0 14px 26px -14px rgba(201,160,61,.9)}
-.bd-actions .go:hover{background:linear-gradient(145deg,#f6e0a0,#d4ad4c)}
-@media (max-height:760px){.bd-tilt{width:min(290px,78vw)}.bd-photo>div{width:104px;height:104px;border-radius:30px}.bd-name{font-size:21px}.bd-face{padding:26px 20px 16px}}
-@media (max-width:560px){.bd-x{top:-64px;right:14px}}
-@media (max-width:420px){.bd-face{padding:26px 18px 16px}.bd-name{font-size:21px}.bd-photo>div{width:108px;height:108px}.bd-actions>*{padding:0 13px;font-size:13px}}
-@media (prefers-reduced-motion:reduce){.bd-swing,.bd-sheen,.bd-seal,.bd-seal svg,.bd-photo>i.in,.bd-stage *{animation:none!important}.bd-card{transition:none}}
+/* ── Fiche employé : badge professionnel ── */
+@property --pf-rx{syntax:"<angle>";inherits:true;initial-value:0deg}
+@property --pf-ry{syntax:"<angle>";inherits:true;initial-value:0deg}
+@keyframes pfTurn{from{opacity:0;transform:rotateY(-78deg) rotateX(12deg) scale(.8)}35%{opacity:1}}
+@keyframes pfShine{from{transform:translateX(-140%) skewX(-18deg)}to{transform:translateX(340%) skewX(-18deg)}}
+@keyframes pfAura{0%,100%{transform:scale(1);opacity:.75}50%{transform:scale(1.12);opacity:1}}
+@keyframes pfUp{from{opacity:0;transform:translateY(16px)}}
+@keyframes pfDot{0%,100%{box-shadow:0 0 0 0 rgba(52,226,145,.55)}60%{box-shadow:0 0 0 7px rgba(52,226,145,0)}}
+.em-pro{padding:0!important;gap:0!important;overflow:hidden!important;max-width:min(980px,95vw)!important;border-radius:28px!important;border:1px solid rgba(233,200,119,.35)!important;background:#fff!important;box-shadow:0 50px 120px -40px rgba(2,20,13,.85),0 0 0 1px rgba(255,255,255,.6) inset!important}
+.pf{display:grid;grid-template-columns:380px minmax(0,1fr);max-height:min(700px,90dvh);color:#0f2a21}
+.pf-side{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:40px 30px;background:radial-gradient(120% 80% at 20% 0%,rgba(233,200,119,.18),transparent 55%),radial-gradient(90% 70% at 100% 100%,rgba(18,168,106,.28),transparent 60%),linear-gradient(165deg,#062a1d,#031a12 70%)}
+.pf-side:after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1px);background-size:18px 18px;-webkit-mask-image:radial-gradient(circle at 50% 45%,#000,transparent 75%);mask-image:radial-gradient(circle at 50% 45%,#000,transparent 75%);pointer-events:none}
+.pf-aura{position:absolute;left:50%;top:46%;width:340px;height:340px;margin:-170px 0 0 -170px;border-radius:50%;background:radial-gradient(closest-side,rgba(233,200,119,.28),rgba(18,168,106,.12) 55%,transparent);filter:blur(12px);animation:pfAura 6s ease-in-out infinite;pointer-events:none}
+.pf-tilt{--pf-rx:0deg;--pf-ry:0deg;--pf-mx:50%;--pf-my:30%;--pf-hover:0;position:relative;z-index:1;width:276px;perspective:1100px;transition:--pf-rx .6s cubic-bezier(.2,.8,.2,1),--pf-ry .6s cubic-bezier(.2,.8,.2,1)}
+.pf-card{position:relative;aspect-ratio:54/86;border-radius:22px;padding:20px 20px 18px;display:flex;flex-direction:column;align-items:center;overflow:hidden;color:#fff;transform:rotateX(var(--pf-rx)) rotateY(var(--pf-ry));transform-style:preserve-3d;
+  background:repeating-linear-gradient(135deg,rgba(255,255,255,.028) 0 1px,transparent 1px 7px),radial-gradient(110% 60% at 50% 0%,rgba(233,200,119,.2),transparent 60%),linear-gradient(160deg,#0f4430,#072519 58%,#0b3f2c);
+  box-shadow:inset 0 0 0 1px rgba(233,200,119,.55),inset 0 0 0 5px rgba(255,255,255,.03),0 40px 70px -28px rgba(0,0,0,.9),0 0 calc(var(--pf-hover) * 50px) rgba(233,200,119,.18);
+  animation:pfTurn 1.15s var(--spring-bouncy,ease) .16s backwards}
+.pf-ct{width:100%;display:flex;align-items:center;justify-content:space-between}
+.pf-ct b{font-size:12.5px;font-weight:900;letter-spacing:.34em;background:linear-gradient(90deg,#f7e6b0,#c9a03d 50%,#f7e6b0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.pf-live{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:10.5px;font-weight:800;color:rgba(255,255,255,.7)}
+.pf-live i{width:7px;height:7px;border-radius:50%;background:#8a9a94}
+.pf-live.in{color:#a9ffd6;border-color:rgba(52,226,145,.4);background:rgba(52,226,145,.12)}
+.pf-live.in i{background:#34e291;animation:pfDot 1.8s ease-out infinite}
+.pf-photo{margin-top:22px;width:132px;height:132px;padding:3px;border-radius:34px;background:conic-gradient(from 200deg,#f7e6b0,#b8892b,#f7e6b0,#8a6512,#f7e6b0);box-shadow:0 22px 36px -20px rgba(0,0,0,.95)}
+.pf-photo img,.pf-photo span{width:100%;height:100%;display:flex;align-items:center;justify-content:center;object-fit:cover;border-radius:31px;border:3px solid #072519;background:linear-gradient(150deg,#15a56b,#0a5c3d);font-size:54px;font-weight:900;color:#fff}
+.pf-id{text-align:center;margin-top:16px;min-width:0;width:100%}
+.pf-cn{margin:0;font-size:21px;font-weight:900;line-height:1.15;letter-spacing:-.01em;overflow-wrap:anywhere}
+.pf-cr{margin:7px 0 0;font-size:10.5px;font-weight:800;letter-spacing:.3em;text-transform:uppercase;color:#e9c877}
+.pf-cd{margin:9px 0 0;font-size:12.5px;font-weight:700;color:rgba(255,255,255,.75)}
+.pf-cd.dim{color:rgba(255,255,255,.45);font-style:italic}
+.pf-cf{width:100%;margin-top:auto;padding-top:13px;border-top:1px solid rgba(233,200,119,.25);display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pf-cf small{display:block;font-size:9px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.5)}
+.pf-cf b{display:block;margin-top:3px;font:800 15px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#fff}
+.pf-cf>div+div{text-align:right}
+.pf-foil{position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:calc(.1 + var(--pf-hover) * .32);transition:opacity .4s;background:radial-gradient(circle at var(--pf-mx) var(--pf-my),rgba(255,255,255,.5),transparent 40%),linear-gradient(115deg,transparent 25%,rgba(255,170,220,.35) 40%,rgba(160,210,255,.35) 50%,rgba(170,255,210,.35) 60%,transparent 75%);background-size:100% 100%,250% 250%;background-position:0 0,var(--pf-mx) var(--pf-my)}
+.pf-shine{position:absolute;top:0;bottom:0;left:0;width:42%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);animation:pfShine 1.2s .95s cubic-bezier(.4,0,.2,1) backwards;transform:translateX(340%) skewX(-18deg)}
+.pf-stamp{position:absolute;top:47%;left:50%;transform:translate(-50%,-50%) rotate(-16deg);padding:5px 16px;border:3px solid #ef5b4d;border-radius:10px;background:rgba(40,0,0,.3);color:#ff8174;font-size:17px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.pf.off .pf-card{filter:grayscale(.85) brightness(.85)}
+.pf-cap{position:relative;z-index:1;margin:0;font-size:10.5px;font-weight:800;letter-spacing:.32em;text-transform:uppercase;color:rgba(233,200,119,.6);animation:pfUp .6s .7s backwards}
+.pf-main{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:30px 32px 30px;display:flex;flex-direction:column;gap:14px;background:linear-gradient(180deg,#fff,#f8fbf9)}
+.pf-main>*{flex-shrink:0}
+.pf-main>*,.pf-list>*,.pf-grid>*{animation:pfUp .6s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(.2s + var(--i,0) * 45ms)}
+.pf-head{display:flex;align-items:flex-start;gap:14px}
+.pf-ht{flex:1;min-width:0}
+.pf-eye{margin:0;font-size:11px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:#b08a2e}
+.pf-head h2{margin:6px 0 0;font-size:30px;font-weight:900;line-height:1.1;letter-spacing:-.025em;color:#0b261c;overflow-wrap:anywhere}
+.pf-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.pf-tags span{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;background:#f1f7f4;border:1px solid #dfece5;font-size:12.5px;font-weight:800;color:#24473a}
+.pf-tags svg{width:13px;height:13px;color:#b08a2e}
+.pf-tags .dim{color:#8aa59a;border-style:dashed}
+.pf-tags .st i{width:7px;height:7px;border-radius:50%;background:#a7b6b0}
+.pf-tags .st.in{background:#e3f9ee;border-color:#a9e8c8;color:#087a4b}.pf-tags .st.in i{background:#16c47a;animation:pfDot 1.8s ease-out infinite}
+.pf-x{flex:none;width:42px;height:42px;border-radius:14px;border:1px solid #e1ece6;background:#fff;color:#24473a;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .25s cubic-bezier(.2,.9,.3,1.3),background .15s,border-color .15s}
+.pf-x:hover{transform:rotate(90deg);background:#f1f7f4;border-color:#c8ddd2}.pf-x svg{width:19px;height:19px}
+.pf-acts{display:flex;flex-wrap:wrap;gap:8px}
+.pf-acts>*{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:14px;border:1px solid #dfece5;background:#fff;color:#0f2a21;font:inherit;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer;transition:transform .2s cubic-bezier(.2,.9,.3,1.3),box-shadow .2s,border-color .2s}
+.pf-acts>*:hover{transform:translateY(-2px);border-color:#b9d7c7;box-shadow:0 12px 22px -16px rgba(5,42,28,.6)}
+.pf-acts>*:active{transform:scale(.97)}
+.pf-acts svg{width:16px;height:16px}
+.pf-acts .go{border-color:#0a4a32;color:#f7e6b0;background:linear-gradient(150deg,#0f6b47,#063a27);box-shadow:0 14px 26px -16px rgba(6,58,39,.95),inset 0 1px 0 rgba(255,255,255,.12)}
+.pf-acts .go:after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.25),transparent 65%);transform:translateX(-120%);transition:transform .7s ease}
+.pf-acts .go:hover:after{transform:translateX(120%)}
+.pf-today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:18px;border:1px solid #e1ece6;background:#fff;overflow:hidden}
+.pf-today>div{padding:12px 15px;min-width:0}
+.pf-today>div+div{border-left:1px solid #e9f1ed}
+.pf-today small{display:block;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#7d968c}
+.pf-today b{display:block;margin-top:4px;font-size:19px;font-weight:900;font-variant-numeric:tabular-nums;color:#0b261c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-today .state b{font-size:14.5px;margin-top:7px}
+.pf-today .state.ok{background:linear-gradient(180deg,#f0fbf5,#fff)}.pf-today .state.ok b{color:#087a4b}
+.pf-today .state.late{background:linear-gradient(180deg,#fff7e8,#fff)}.pf-today .state.late b{color:#b4690e}
+.pf-sec{margin:6px 0 0;display:flex;align-items:center;gap:10px;font-size:11px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:#8aa59a}
+.pf-sec:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#e3ece7,transparent)}
+.pf-list{display:flex;flex-direction:column;gap:8px}
+.pf-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:1px solid #e9f1ed;background:#fff;transition:border-color .2s,box-shadow .2s}
+.pf-row:hover{border-color:#cfe3d8;box-shadow:0 10px 22px -18px rgba(5,42,28,.55)}
+.pf-row .ic,.pf-tile .ic{flex:none;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:#eef6f2;color:#0a6a45;transition:transform .3s cubic-bezier(.2,.9,.3,1.4)}
+.pf-row:hover .ic,.pf-tile:hover .ic{transform:scale(1.1) rotate(-6deg)}
+.pf-row .ic svg,.pf-tile .ic svg{width:17px;height:17px}
+.pf-row>div{flex:1;min-width:0}
+.pf-row small,.pf-tile small{display:block;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#7d968c}
+.pf-row :is(a,b){display:block;margin-top:2px;font-size:15px;font-weight:800;color:#0b261c;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-row a:hover{color:#0a6a45;text-decoration:underline}
+.pf-row em,.pf-tile em{font-style:normal;font-weight:700;color:#a9bab3}
+.pf-row.empty,.pf-tile.empty{border-style:dashed;background:transparent}
+.cp{flex:none;width:34px;height:34px;border-radius:11px;border:1px solid #e1ece6;background:#fff;color:#5f7a6f;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transform:scale(.85);transition:opacity .2s,transform .2s,background .2s,color .2s}
+.pf-row:hover .cp,.cp:focus-visible,.cp.done{opacity:1;transform:none}
+.cp.done{background:#e3f9ee;border-color:#a9e8c8;color:#087a4b}
+.cp svg{width:15px;height:15px}
+@media (hover:none){.cp{opacity:.75;transform:none}}
+.pf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.pf-tile{position:relative;padding:13px 14px;border-radius:16px;border:1px solid #e9f1ed;background:#fff;min-width:0;transition:transform .2s,border-color .2s,box-shadow .2s}
+.pf-tile:hover{transform:translateY(-2px);border-color:#cfe3d8;box-shadow:0 14px 26px -20px rgba(5,42,28,.6)}
+.pf-tile[data-tone="gold"] .ic{background:#fbf4df;color:#9a7217}
+.pf-tile .ic{margin-bottom:10px}
+.pf-tile b{display:block;margin-top:3px;font-size:15.5px;font-weight:900;color:#0b261c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-tile i{display:block;margin-top:2px;font-style:normal;font-size:11.5px;font-weight:700;color:#0a6a45}
+.pf-docs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pf-docs button{position:relative;padding:0;border:1px solid #e1ece6;border-radius:14px;overflow:hidden;aspect-ratio:16/10;background:#f4f8f6;cursor:zoom-in;transition:transform .2s,box-shadow .2s}
+.pf-docs button:hover{transform:translateY(-2px);box-shadow:0 16px 28px -18px rgba(5,42,28,.7)}
+.pf-docs img{width:100%;height:100%;object-fit:cover;display:block}
+.pf-docs span{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:999px;background:rgba(6,42,29,.82);color:#f7e6b0;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.pf-load{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:#0a6a45}.pf-load svg{width:16px;height:16px}
+/* Tablette et téléphone : une colonne, badge horizontal */
+@media (max-width:899px){
+.em-pro{max-width:min(620px,96vw)!important;overflow-y:auto!important;max-height:92dvh!important}
+.pf{grid-template-columns:1fr;max-height:none}
+.pf-side{padding:30px 18px 22px}
+.pf-aura{width:300px;height:300px;margin:-150px 0 0 -150px}
+.pf-tilt{width:min(400px,100%)}
+.pf-card{aspect-ratio:86/54;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:16px;padding:16px 18px 14px;align-items:center}
+.pf-ct{grid-column:1/-1}
+.pf-photo{grid-row:2;margin:0;width:96px;height:96px;border-radius:26px}
+.pf-photo img,.pf-photo span{border-radius:23px;font-size:40px}
+.pf-id{grid-row:2;margin:0;text-align:left}
+.pf-cn{font-size:19px}.pf-cr{margin-top:5px}.pf-cd{margin-top:6px}
+.pf-cf{grid-column:1/-1;margin-top:10px;padding-top:10px}
+.pf-cap{display:none}
+.pf-main{overflow:visible;padding:22px 20px 26px}
+.pf-head h2{font-size:24px}
+.pf-acts .go{flex:1 1 100%}
+.pf-acts>a{flex:1 1 0}
+}
+@media (max-width:380px){.pf-grid{grid-template-columns:1fr}.pf-today b{font-size:16px}.pf-photo{width:80px;height:80px}.pf-cn{font-size:17px}}
+@media (prefers-reduced-motion:reduce){.pf *,.pf-card{animation:none!important;transition:none!important}}
 @media (prefers-reduced-motion:reduce){.em-kpi>span.live i{animation:none}.em-card{transition:none}}
 `
