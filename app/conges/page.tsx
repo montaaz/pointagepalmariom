@@ -6,6 +6,7 @@
  * Tab 2: employee access (identifiant, temporary password, Face ID, leave days).
  */
 import { askConfirm, askText } from "@/components/nice-dialogs"
+import { FaceCamera } from "@/components/face-camera"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Sidebar } from "@/components/sidebar"
@@ -27,7 +28,7 @@ const CHIP: Record<string, string> = {
   "Refusé": "bg-rose-50 text-rose-700 border-rose-200",
   "Annulé": "bg-slate-50 text-slate-500 border-slate-200",
 }
-const btn = "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-[.98] disabled:opacity-50"
+const btn = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-[.98] disabled:opacity-50"
 
 export default function CongesPage() {
   const [data, setData] = useState<any>(null), [denied, setDenied] = useState(false)
@@ -51,6 +52,16 @@ export default function CongesPage() {
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   const [secret, setSecret] = useState<any>(null), [copied, setCopied] = useState(false)
   const [defDays, setDefDays] = useState("")
+  const [scan, setScan] = useState<{ id: number; name: string } | null>(null), [scanBusy, setScanBusy] = useState(false), [scanError, setScanError] = useState("")
+  const [notice, setNotice] = useState("")
+  const enrollFace = async (image: string) => {
+    if (!scan) return
+    setScanBusy(true); setScanError("")
+    const r = await call("face/enroll", { userId: scan.id, image })
+    setScanBusy(false)
+    if (!r.ok) { setScanError(r.message || "Erreur."); return }
+    setNotice(`Face ID enregistré pour ${scan.name}.`); setScan(null); setSecret(null); load()
+  }
 
   const load = useCallback(async () => {
     const r = await call("overview")
@@ -190,6 +201,7 @@ export default function CongesPage() {
                 </div>
               ) : (
                 <>
+                  {notice && <p className="mb-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700" role="status"><Check className="h-4 w-4" />{notice}</p>}
                   <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#b9cfc4] bg-white p-4 text-sm">
                     <span className="font-semibold text-[#12332a]">Jours de congé annuel par défaut :</span>
                     <input value={defDays} onChange={(e) => setDefDays(e.target.value.replace(/[^0-9]/g, ""))} placeholder="non défini" inputMode="numeric" className="h-10 w-28 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] px-3 outline-none" />
@@ -197,7 +209,7 @@ export default function CongesPage() {
                     <span className="text-xs text-[#6b8279]">S'applique aux employés sans valeur personnelle.</span>
                   </div>
                   <div className="overflow-x-auto rounded-2xl border border-[#b9cfc4] bg-white shadow-sm">
-                    <table className="w-full min-w-[860px] text-sm">
+                    <table className="w-full min-w-[980px] text-sm">
                       <thead><tr className="border-b border-[#dbe7e0] text-left text-[11px] uppercase tracking-wider text-[#6b8279]">
                         <th className="p-4">Employé</th><th className="p-4">Identifiant</th><th className="p-4">Face ID</th><th className="p-4">Congé annuel</th><th className="p-4">Dernière connexion</th><th className="p-4 text-right">Actions</th>
                       </tr></thead>
@@ -212,7 +224,8 @@ export default function CongesPage() {
                             <td className="p-4">
                               <div className="flex justify-end gap-2">
                                 <button onClick={() => act("access", { userId: e.id }, e.login ? `Donner un nouveau mot de passe provisoire à ${e.name} ? L'ancien ne fonctionnera plus.` : undefined)} className={`${btn} bg-[#1f6f54] text-white`}><KeyRound className="h-4 w-4" />{e.login ? "Nouveau mot de passe" : "Créer l'accès"}</button>
-                                {e.hasFace && <button onClick={() => act("face/reset", { userId: e.id }, `Effacer le Face ID de ${e.name} ?`)} title="Effacer le Face ID" className={`${btn} border border-[#b9cfc4] bg-white text-[#12332a]`}><ScanFace className="h-4 w-4" /></button>}
+                                {e.login && <button onClick={() => { setScanError(""); setNotice(""); setScan({ id: e.id, name: e.name }) }} title={e.hasFace ? "Refaire le scan du visage" : "Scanner le visage"} className={`${btn} border border-[#ead9a0] bg-[#fbf6e6] text-[#7a5a1c]`}><ScanFace className="h-4 w-4" />{e.hasFace ? "Refaire" : "Face ID"}</button>}
+                                {e.hasFace && <button onClick={() => act("face/reset", { userId: e.id }, `Effacer le Face ID de ${e.name} ?`)} title="Effacer le Face ID" className={`${btn} border border-[#b9cfc4] bg-white text-[#12332a]`}><X className="h-4 w-4" /></button>}
                                 {e.login && <button onClick={() => act("access/remove", { userId: e.id }, `Supprimer l'accès de ${e.name} à l'espace employé ?`)} title="Supprimer l'accès" className={`${btn} border border-rose-200 bg-white text-rose-600`}><Trash2 className="h-4 w-4" /></button>}
                               </div>
                             </td>
@@ -250,6 +263,8 @@ export default function CongesPage() {
         </div>
       )}
 
+      {scan && <FaceCamera label={`Face ID · ${scan.name}`} title="Scanner le visage de l'employé" hint="Tournez la caméra vers l'employé : visage dans le cercle." cta="Scanner le visage" busy={scanBusy} error={scanError} onShot={enrollFace} onClose={() => setScan(null)} />}
+
       {secret && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0c241d]/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
@@ -264,6 +279,8 @@ export default function CongesPage() {
               <button onClick={() => { navigator.clipboard?.writeText(`Espace employé : ${window.location.origin}/espace\nIdentifiant : ${secret.login}\nMot de passe provisoire : ${secret.password}`); setCopied(true) }} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}><Copy className="h-4 w-4" />{copied ? "Copié" : "Copier"}</button>
               <button onClick={() => setSecret(null)} className={`${btn} flex-1 bg-[#1f6f54] text-white`}>J'ai noté</button>
             </div>
+            <button onClick={() => { setScanError(""); setScan({ id: secret.userId, name: secret.name }) }} className={`${btn} mt-2 w-full border border-[#ead9a0] bg-gradient-to-r from-[#fbf6e6] to-white text-[#7a5a1c]`}><ScanFace className="h-4 w-4" />Scanner son visage maintenant (Face ID)</button>
+            <p className="mt-2 text-center text-xs text-[#6b8279]">L'employé peut aussi le faire lui-même dans son espace, rubrique Profil.</p>
           </div>
         </div>
       )}

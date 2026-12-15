@@ -8,6 +8,7 @@
 import { pickFile } from "@/components/nice-file"
 import { NiceDate } from "@/components/ui/nice-picker"
 import { askConfirm } from "@/components/nice-dialogs"
+import { FaceCamera } from "@/components/face-camera"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import {
@@ -146,65 +147,6 @@ const CSS = `
 .pe ::selection{background:#bdf0d5;color:#052a1c}
 .pe span.bg-violet-500{background:#1aa79a}
 `
-
-// ------------------------------------------------------------- Face camera
-function FaceCamera({ title, hint, busy, error, onShot, onClose }: {
-  title: string; hint: string; busy: boolean; error: string; onShot: (img: string) => void; onClose: () => void
-}) {
-  const video = useRef<HTMLVideoElement>(null)
-  const [ready, setReady] = useState(false)
-  const [camError, setCamError] = useState("")
-
-  useEffect(() => {
-    let stream: MediaStream | null = null, stopped = false
-    if (!navigator.mediaDevices?.getUserMedia) { setCamError("La caméra n'est pas disponible sur ce navigateur (une connexion sécurisée https est nécessaire)."); return }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } }, audio: false })
-      .then((s) => {
-        if (stopped) { s.getTracks().forEach((t) => t.stop()); return }
-        stream = s
-        if (video.current) { video.current.srcObject = s; video.current.play().then(() => setReady(true)).catch(() => setReady(true)) }
-      })
-      .catch(() => setCamError("Autorisez l'accès à la caméra pour utiliser Face ID."))
-    return () => { stopped = true; stream?.getTracks().forEach((t) => t.stop()) }
-  }, [])
-
-  const shoot = () => {
-    const v = video.current
-    if (!v || !v.videoWidth) return
-    const side = Math.min(v.videoWidth, v.videoHeight), size = Math.min(640, side)
-    const c = document.createElement("canvas")
-    c.width = size; c.height = size
-    c.getContext("2d")!.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, size, size)
-    onShot(c.toDataURL("image/jpeg", 0.88))
-  }
-
-  return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#0c241d]/80 backdrop-blur-md sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="pe-sheet w-full max-w-md rounded-t-[32px] bg-white p-6 pb-8 text-center sm:rounded-[32px]">
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-[11px] font-black uppercase tracking-[.22em] text-[#a67c2e]">Face ID</span>
-          <button onClick={onClose} aria-label="Fermer" className="rounded-full bg-[#f4f8f5] p-2 text-[#12332a]"><X className="h-5 w-5" /></button>
-        </div>
-        <h2 className="text-xl font-bold">{title}</h2>
-        <p className="mt-1 text-sm text-[#4d665d]">{hint}</p>
-        <div className="relative mx-auto my-6 h-60 w-60">
-          {(busy || !ready) && !camError && <span className="pe-scan" />}
-          <div className="relative h-full w-full overflow-hidden rounded-full border-4 border-white bg-[#0c241d] shadow-[0_18px_40px_-14px_rgba(18,51,42,.6)]">
-            <video ref={video} playsInline muted className="h-full w-full scale-x-[-1] object-cover" />
-            {ready && !camError && <span className="pe-line" />}
-            {camError && <div className="absolute inset-0 flex items-center justify-center p-6 text-sm text-white/80">{camError}</div>}
-          </div>
-        </div>
-        {error && <p className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700" role="alert">{error}</p>}
-        <button onClick={shoot} disabled={!ready || busy || !!camError} className="pe-btn flex w-full items-center justify-center gap-2 px-5 py-4 text-base">
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ScanFace className="h-5 w-5" />}
-          {busy ? "Vérification…" : "Scanner mon visage"}
-        </button>
-        <p className="mt-3 text-xs text-[#6b8279]">Regardez l'écran, visage dégagé, face à la lumière.</p>
-      </div>
-    </div>
-  )
-}
 
 // ------------------------------------------------------------------ Login
 function Login({ device, onDone }: { device: { name: string } | null; onDone: () => void }) {
@@ -742,7 +684,7 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
             {me.hasFace && <button onClick={removeFace} className="rounded-2xl border border-rose-200 px-4 py-3 font-semibold text-rose-600">Désactiver</button>}
           </div>
         )}
-        <p className="mt-3 flex items-start gap-2 text-xs text-[#6b8279]"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1f6f54]" />Votre photo n'est pas conservée : seule une signature numérique de votre visage est enregistrée. Face ID fonctionne uniquement sur un téléphone où vous vous êtes déjà connecté avec votre mot de passe.</p>
+        <p className="mt-3 flex items-start gap-2 text-xs text-[#6b8279]"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1f6f54]" />Votre photo n'est pas conservée : seule une signature numérique de votre visage est enregistrée. Face ID fonctionne sur un téléphone où vous vous êtes déjà connecté une fois avec votre mot de passe.</p>
       </div>
 
       <div className="pe-card pe-rise p-5">
