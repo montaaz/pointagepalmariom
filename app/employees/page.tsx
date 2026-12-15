@@ -46,6 +46,7 @@ const GET_ALL_EMPLOYEES = gql`
       clockIn
       clockOut
       state
+      atWork
       shift
       is_blocked
         schedule {
@@ -296,7 +297,8 @@ function EmployeesContent() {
       department: p.user.departement || "Non assigné",
       role: p.user.role || "user",
       zktecoId: p.user.zktime_id?.toString() || "",
-      status: p.state === "Avec Pointage" ? "IN" : "OUT",
+      // Présent = a pointé aujourd'hui et sa dernière empreinte est une entrée (calculé par le serveur).
+      status: p.atWork ? "IN" : "OUT",
       baseSalary: p.user.base_salary || 0,
       photo: p.user.photo || "",
       is_blocked: !!p.user.is_blocked,

@@ -64,6 +64,8 @@ const typeDefs = `#graphql
     p2_out: String
     absentDaysCount: Float
     daysLateCount: Float
+    "Au travail en ce moment : aujourd'hui, la dernière empreinte est une entrée."
+    atWork: Boolean
   }
 
   type AttendanceRecord {
@@ -3007,9 +3009,19 @@ const resolvers: any = {
           }
         }
 
+        // Au travail maintenant ? Les empreintes alternent entrée / sortie. Une même personne
+        // qui pose le doigt plusieurs fois de suite (moins de 3 min d'écart) ne compte qu'une fois.
+        let passages = 0, lastKept = -Infinity
+        for (const p of userPunches) {
+          const t = parseMachineDate(p.device_time).getTime()
+          if (t - lastKept >= 3 * 60000) { passages++; lastKept = t }
+        }
+        const atWork = isToday && passages % 2 === 1
+
         return {
           user,
           attendance: userPunches[0] || null,
+          atWork,
           clockIn,
           clockOut,
           state,
