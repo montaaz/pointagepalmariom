@@ -4,7 +4,7 @@
 #  Pour un serveur Ubuntu 22.04 / 24.04 ou Debian 12 neuf.
 #
 #  Installe : PostgreSQL 18, Node.js 22, PM2, l'application (Next.js), le
-#  service Face ID (Python), nginx + certbot (serveur web, HTTPS Let's Encrypt)
+#  service Face ID (Python), nginx + lego (serveur web, HTTPS Let's Encrypt)
 #  et une sauvegarde quotidienne
 #  de la base. La sauvegarde chiffrée du dépôt (db/backup) est restaurée : le
 #  script demande sa clé une seule fois.
@@ -16,7 +16,7 @@
 #    ./install.sh
 #
 #  Options (toutes facultatives) :
-#    --domain NOM        Nom de domaine (HTTPS Let's Encrypt via certbot). Retenu pour les
+#    --domain NOM        Nom de domaine (HTTPS Let's Encrypt, validé par le port 443). Retenu pour les
 #                        prochaines exécutions ; --domain none l'oublie. Sans domaine : http://IP
 #    --email ADRESSE     Adresse pour le certificat HTTPS (avis d'expiration)
 #    --fresh             Base vide (n'utilise pas la sauvegarde du dépôt)
@@ -169,17 +169,17 @@ fi
 command -v pm2 >/dev/null || npm install -g pm2@latest --no-audit --no-fund --loglevel=error >/dev/null
 ok "node $(node -v), npm $(npm -v), pm2 $(pm2 -v 2>/dev/null | tail -1)"
 
-# ---------------------------------------------------- 4. nginx + certbot ---
-step "4/10 nginx + certbot (serveur web, HTTPS)"
+# ---------------------------------------------------- 4. nginx + lego -----
+step "4/10 nginx + lego (serveur web, HTTPS)"
 if systemctl is-enabled caddy >/dev/null 2>&1 || systemctl is-active --quiet caddy 2>/dev/null; then
   systemctl disable --now caddy >/dev/null 2>&1 || true
   ok "Caddy arrêté (remplacé par nginx)"
 fi
-dpkg -s nginx certbot >/dev/null 2>&1 || apt-get install -y -qq nginx certbot >/dev/null
-ok "$(nginx -v 2>&1 | sed 's#.*: ##'), $(certbot --version 2>&1 | tail -1)"
+dpkg -s nginx lego >/dev/null 2>&1 || apt-get install -y -qq nginx lego >/dev/null
+ok "$(nginx -v 2>&1 | sed 's#.*: ##'), lego $(lego --version 2>&1 | grep -o -m1 '[0-9][0-9.]*' | head -1)"
 
 # Serveur web : nginx devant l'application. http://IP reste ouvert (réseau, Tailscale) ;
-# avec un domaine, certbot demande le certificat Let's Encrypt et nginx passe en https.
+# avec un domaine, lego demande le certificat Let's Encrypt et nginx passe en https.
 WEBROOT=/var/www/certbot
 mkdir -p "$WEBROOT/.well-known/acme-challenge" /etc/nginx/snippets
 cat > /etc/nginx/snippets/pointage-proxy.conf <<'EOF'
@@ -200,7 +200,7 @@ location / {
     proxy_send_timeout 300s;
 }
 EOF
-CERT_DIR="/etc/letsencrypt/live/$DOMAIN"
+CERT_CRT="/etc/lego/certificates/$DOMAIN.crt"; CERT_KEY="/etc/lego/certificates/$DOMAIN.key"
 write_nginx() {
   local names="$DOMAIN"
   [ -n "$DOMAIN" ] && [[ "$DOMAIN" != www.* ]] && names="$DOMAIN www.$DOMAIN"
@@ -217,7 +217,7 @@ write_nginx() {
     echo "    include snippets/pointage-proxy.conf;"
     echo "}"
     if [ -n "$DOMAIN" ]; then
-      if [ -s "$CERT_DIR/fullchain.pem" ]; then
+      if [ -s "$CERT_CRT" ]; then
         echo
         echo "server {"
         echo "    listen 80;"
@@ -232,8 +232,8 @@ write_nginx() {
         echo "    listen [::]:443 ssl;"
         echo "    http2 on;"
         echo "    server_name $names;"
-        echo "    ssl_certificate $CERT_DIR/fullchain.pem;"
-        echo "    ssl_certificate_key $CERT_DIR/privkey.pem;"
+        echo "    ssl_certificate $CERT_CRT;"
+        echo "    ssl_certificate_key $CERT_KEY;"
         echo "    ssl_protocols TLSv1.2 TLSv1.3;"
         echo "    ssl_session_cache shared:pointage_ssl:10m;"
         echo "    ssl_session_timeout 1d;"
@@ -264,23 +264,57 @@ write_nginx
 ok "nginx : http://IP vers l'application"
 
 if [ -n "$DOMAIN" ]; then
-  CB_NAMES=(-d "$DOMAIN"); [[ "$DOMAIN" != www.* ]] && CB_NAMES+=(-d "www.$DOMAIN")
-  CB_MAIL=(--register-unsafely-without-email); [ -n "$EMAIL" ] && CB_MAIL=(-m "$EMAIL")
-  CB=(certonly --webroot -w "$WEBROOT" "${CB_NAMES[@]}" --non-interactive --agree-tos "${CB_MAIL[@]}" --keep-until-expiring --cert-name "$DOMAIN")
-  mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-  printf '#!/bin/sh\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
-  chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
-  if [ ! -s "$CERT_DIR/fullchain.pem" ]; then
+  # Certificat Let's Encrypt validé par le port 443 (TLS-ALPN) : le port 80 peut rester fermé.
+  LEGO_MAIL="${EMAIL:-admin@$DOMAIN}"
+  LEGO_ARGS="--accept-tos --email $LEGO_MAIL --path /etc/lego --tls --domains $DOMAIN"
+  [[ "$DOMAIN" != www.* ]] && LEGO_ARGS="$LEGO_ARGS --domains www.$DOMAIN"
+  cat > /usr/local/sbin/pointage-cert <<EOF
+#!/bin/sh
+# pointage-palmariom — généré par install.sh. Obtient / renouvelle le certificat https.
+# nginx est arrêté quelques secondes seulement si le certificat expire dans moins de 30 jours.
+CRT="$CERT_CRT"
+if [ -s "\$CRT" ] && openssl x509 -checkend 2592000 -noout -in "\$CRT" >/dev/null 2>&1; then exit 0; fi
+NGINX_443=0; ss -ltn | grep -q ':443 ' && NGINX_443=1
+[ "\$NGINX_443" = 1 ] && systemctl stop nginx
+if [ -s "\$CRT" ]; then lego $LEGO_ARGS renew --days 30; else lego $LEGO_ARGS run; fi
+rc=\$?
+systemctl start nginx
+exit \$rc
+EOF
+  chmod 755 /usr/local/sbin/pointage-cert
+  cat > /etc/systemd/system/pointage-cert.service <<'EOF'
+[Unit]
+Description=Pointage : renouvellement du certificat https (Let's Encrypt)
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pointage-cert
+EOF
+  cat > /etc/systemd/system/pointage-cert.timer <<'EOF'
+[Unit]
+Description=Pointage : vérification quotidienne du certificat https
+[Timer]
+OnCalendar=*-*-* 03:40
+RandomizedDelaySec=20m
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload && systemctl enable --now pointage-cert.timer >/dev/null 2>&1
+  if [ ! -s "$CERT_CRT" ]; then
     # Essai d'abord sur le serveur de test de Let's Encrypt (pas de limite d'échecs).
-    if certbot "${CB[@]}" --dry-run >/root/pointage-certbot.log 2>&1 && certbot "${CB[@]}" >>/root/pointage-certbot.log 2>&1; then
+    STAGING="$(mktemp -d)"
+    if lego --server https://acme-staging-v02.api.letsencrypt.org/directory ${LEGO_ARGS/--path \/etc\/lego/--path $STAGING} run >/root/pointage-cert.log 2>&1 \
+       && /usr/local/sbin/pointage-cert >>/root/pointage-cert.log 2>&1; then
       ok "certificat Let's Encrypt obtenu pour $DOMAIN"
     else
-      warn "certificat impossible pour $DOMAIN : le domaine doit pointer vers ce serveur et les ports 80 et 443 doivent arriver ici depuis Internet (détails : /root/pointage-certbot.log)"
+      warn "certificat impossible pour $DOMAIN : le domaine doit pointer vers ce serveur et le port 443 doit arriver ici depuis Internet (détails : /root/pointage-cert.log)"
     fi
+    rm -rf "$STAGING"
   fi
-  if [ -s "$CERT_DIR/fullchain.pem" ]; then
+  if [ -s "$CERT_CRT" ]; then
     write_nginx
-    ok "https://$DOMAIN actif (renouvellement automatique : certbot.timer)"
+    ok "https://$DOMAIN actif (renouvellement automatique : pointage-cert.timer)"
   fi
 fi
 
@@ -450,7 +484,7 @@ if [ "$WITH_FACE" -eq 1 ]; then
 fi
 
 IP="$(curl -4fs --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')"
-URL="http://$IP"; [ -n "$DOMAIN" ] && [ -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && URL="https://$DOMAIN"
+URL="http://$IP"; [ -n "$DOMAIN" ] && [ -s "/etc/lego/certificates/$DOMAIN.crt" ] && URL="https://$DOMAIN"
 echo
 echo "${c_ok}${c_b}Installation terminée.${c_0}"
 echo "  Adresse        : $URL"
