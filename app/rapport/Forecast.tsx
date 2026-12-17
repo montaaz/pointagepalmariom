@@ -47,7 +47,7 @@ export default function Forecast({ month }: { month: string }) {
     return out
   }
   const dayWord = (d: any) => ({ T: "Travail", P: "Travail", E: "Estimé", R: "Repos", r: "Repos", C: "Congé", S: "Maladie", N: "Sans solde", J: "Justifiée", A: "Absence", "-": "—" } as any)[d.code]
-  const dayClass = (d: any) => (d.code === "T" ? "f" : d.code === "P" ? "p" : d.code === "E" ? "e" : d.code === "R" ? "r" : d.code === "r" ? "ru" : d.code === "A" ? "a" : d.code === "C" || d.code === "S" ? "c" : d.code === "-" ? "x" : "u")
+  const dayClass = (d: any) => (d.code === "T" ? "f" : d.code === "P" ? "p" : d.code === "E" ? "e" : d.code === "R" ? "r" : d.code === "r" ? "ru" : d.code === "A" ? "a" : d.code === "C" ? "c" : d.code === "S" ? "s" : d.code === "-" ? "x" : "u")
 
   const live = useForecast(month)
   const load = live.refresh
@@ -192,7 +192,7 @@ export default function Forecast({ month }: { month: string }) {
                         <button type="button" disabled={!sel.length || busy} className="r" onClick={() => setDays(r, "R")}><Coffee size={15} />Repos</button>
                         <button type="button" disabled={!sel.length || busy} className="a" onClick={() => setDays(r, "A")}><X size={15} />Absence</button>
                         <button type="button" disabled={!sel.length || busy} className="c" onClick={() => setDays(r, "C")}><Palmtree size={15} />Congé</button>
-                        <button type="button" disabled={!sel.length || busy} className="c" onClick={() => setDays(r, "S")}><HeartPulse size={15} />Maladie</button>
+                        <button type="button" disabled={!sel.length || busy} className="s" onClick={() => setDays(r, "S")}><HeartPulse size={15} />Maladie</button>
                         <button type="button" disabled={!sel.length || busy} className="auto" onClick={() => setDays(r, null)} title="Revenir au pointage et au planning"><RotateCcw size={15} />Automatique</button>
                         {sel.length > 0 && <button type="button" className="clear" onClick={() => setSel([])} aria-label="Ne plus rien choisir"><X size={15} /></button>}
                       </div>
@@ -210,7 +210,8 @@ export default function Forecast({ month }: { month: string }) {
                       <li><i className="f" />Travail<b>{work - r.estimated}</b></li>
                       {r.estimated > 0 && <li><i className="e" />Estimés (planning à saisir)<b>{r.estimated}</b></li>}
                       <li><i className="r" />Repos payés<b>{r.restPaid}</b></li>
-                      {r.leave + r.sick > 0 && <li><i className="c" />Congés et maladie<b>{r.leave + r.sick}</b></li>}
+                      {r.leave > 0 && <li><i className="c" />Congés<b>{r.leave}</b></li>}
+                      {r.sick > 0 && <li><i className="s" />Maladie<b>{r.sick}</b></li>}
                       <li><i className="a" />Absences<b>{r.absent}</b></li>
                     </ul>
                     {r.salary > 0 ? (
@@ -349,7 +350,7 @@ const CSS = `
 .pv-grid button.r{background:#dfe6e2;color:#33493f}
 .pv-grid button.ru{background:#fff;border:2px dashed #cfd9d4;color:#8a9d95}
 .pv-grid button.a{background:#d64533;color:#fff}
-.pv-grid button.c{background:#2aa198;color:#fff}
+.pv-grid button.c{background:#7c3aed;color:#fff}.pv-grid button.s{background:#2563eb;color:#fff}
 .pv-grid button.u{background:#f3e3c2;color:#6b4a00}
 .pv-grid button.x{background:#fff;border:2px dotted #cfd9d4;color:#a9b8b1}
 .pv-grid button.now b{text-decoration:underline;text-underline-offset:3px}
@@ -361,7 +362,7 @@ const CSS = `
 .pv-apply>div{display:flex;flex-wrap:wrap;gap:6px}
 .pv-apply button{height:38px;padding:0 14px;border-radius:10px;border:0;font-weight:800;font-size:13.5px;cursor:pointer}
 .pv-apply button:disabled{opacity:.35;cursor:default}
-.pv-apply button.f{background:#1f8a5f;color:#fff}.pv-apply button.r{background:#dfe6e2;color:#33493f}.pv-apply button.a{background:#d64533;color:#fff}.pv-apply button.c{background:#2aa198;color:#fff}
+.pv-apply button.f{background:#1f8a5f;color:#fff}.pv-apply button.r{background:#dfe6e2;color:#33493f}.pv-apply button.a{background:#d64533;color:#fff}.pv-apply button.c{background:#7c3aed;color:#fff}.pv-apply button.s{background:#2563eb;color:#fff}
 .pv-apply button.auto{background:#fff;border:1px solid #b9cfc4;color:#12332a}.pv-apply button.clear{background:transparent;color:#6b8279;padding:0 8px;display:grid;place-items:center}
 .pv-detail h4{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:#a67c2e;margin:0 0 8px}
 .pv-week{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:12px;align-items:baseline;padding:10px 12px;background:#fff;border:1px solid #e0ebe5;border-radius:12px;margin-bottom:6px;font-size:13.5px}
@@ -467,7 +468,8 @@ const CSS = `
 .pv-grid .d.ru{background:#fff;border:1.5px dashed #cfd9d4;color:#93a69d}
 .pv-grid .d.x{background:transparent;border:1.5px dotted #d5dfda;color:#b4c3bc}.pv-grid .d.x b{font-weight:600}
 .pv-grid .d.a{background:linear-gradient(150deg,#f46a56,#cf3521);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 16px -12px rgba(207,53,33,.9)}
-.pv-grid .d.c{background:linear-gradient(150deg,#2fc9bc,#0e958a);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.pv-grid .d.c{background:linear-gradient(150deg,#a78bfa,#6d28d9);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.pv-grid .d.s{background:linear-gradient(150deg,#60a5fa,#1d4ed8);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
 .pv-grid .d.u{background:#f8ecd0;border-color:#e6cf93;color:#6b4a00}
 .pv-grid .d.now{outline:2px solid #e9c877;outline-offset:2px}
 .pv-grid .d.sel{border-color:#052a1c;box-shadow:0 0 0 3px #e9c877,0 14px 22px -10px rgba(166,124,46,.7);transform:translateY(-3px)}
@@ -487,7 +489,8 @@ const CSS = `
 .pv-apply button.f{background:linear-gradient(150deg,#16c07a,#0a8a55)}
 .pv-apply button.r{background:#e3ebe7;color:#33493f}
 .pv-apply button.a{background:linear-gradient(150deg,#f46a56,#cf3521)}
-.pv-apply button.c{background:linear-gradient(150deg,#2fc9bc,#0e958a)}
+.pv-apply button.c{background:linear-gradient(150deg,#a78bfa,#6d28d9)}
+.pv-apply button.s{background:linear-gradient(150deg,#60a5fa,#1d4ed8)}
 .pv-apply button.auto{background:#fff;border:1.5px solid #d9b25a;color:#7a5200}
 .pv-apply button.clear{background:transparent;color:#6b8279;padding:0 8px}
 .pv-card{position:relative;overflow:hidden;align-self:start;border-radius:22px;padding:24px 22px 20px;background:linear-gradient(160deg,#052a1c 0%,#0a4a32 55%,#0f7a50 100%);color:#eafff4;box-shadow:0 26px 44px -24px rgba(5,42,28,.9),inset 0 1px 0 rgba(255,255,255,.12)}
@@ -502,7 +505,7 @@ const CSS = `
 .pv-card li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.1);font-size:13.5px;color:#cdeedd}
 .pv-card li:last-child{border:0}.pv-card li b{margin-left:auto;font-size:15px;font-weight:800;color:#fff}
 .pv-card li i{width:10px;height:10px;border-radius:3px;flex:none}
-.pv-card li i.f{background:#22d98f}.pv-card li i.e{background:repeating-linear-gradient(135deg,#7df0b9 0 3px,transparent 3px 6px);outline:1px solid #7df0b9}.pv-card li i.r{background:rgba(255,255,255,.4)}.pv-card li i.c{background:#2fc9bc}.pv-card li i.a{background:#f46a56}
+.pv-card li i.f{background:#22d98f}.pv-card li i.e{background:repeating-linear-gradient(135deg,#7df0b9 0 3px,transparent 3px 6px);outline:1px solid #7df0b9}.pv-card li i.r{background:rgba(255,255,255,.4)}.pv-card li i.c{background:#b69cff}.pv-card li i.s{background:#7fb2ff}.pv-card li i.a{background:#f46a56}
 .pv-pay{margin-top:14px;padding:16px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(233,200,119,.45)}
 .pv-pay>span{display:block;font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.12em;color:#e9c877}
 .pv-pay>b{display:block;font-size:27px;font-weight:800;margin:4px 0 6px;background:linear-gradient(180deg,#fff7dc,#e9c877);-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
