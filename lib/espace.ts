@@ -557,7 +557,11 @@ export async function monthView(user: { id: number }, month: string) {
   const absentBy = new Map<string, any>(absents.map((a: any) => [iso(new Date(a.date)), a]))
   const plan = await weekPlan(user.id)
   // Days before the employee was added to the application are not absences: nothing is known about them.
-  const joined: string = (await pool.query(`SELECT to_char(created_at, 'YYYY-MM-DD') AS d FROM public.users WHERE id = $1`, [user.id])).rows[0]?.d || ""
+  const created: string = (await pool.query(`SELECT to_char(created_at, 'YYYY-MM-DD') AS d FROM public.users WHERE id = $1`, [user.id])).rows[0]?.d || ""
+  // The creation date is only when the employee was typed into the app: when the time clock already
+  // has worked days before it, the employee was there, and every day of the month counts (rest, absences…).
+  const clockedBefore = !!created && rows.some((r: any) => iso(new Date(r.date)) < created && Number(r.present || 0) > 0 && (hhmm(r.clock_in) || hhmm(r.p1_in)))
+  const joined = clockedBefore ? "" : created
 
   // Days set by hand in the calendar of the pay forecast (T work, R rest, A absence, C leave, S sick): they count here too.
   const hand: Record<string, string> = (await tableExists("pay_forecast_adjust"))
