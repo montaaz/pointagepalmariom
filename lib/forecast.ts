@@ -212,7 +212,11 @@ export async function forecast(month: string, departments: string[] | null) {
     const view = views.get(u.id)
     const adj = adjust.get(u.id)
     // Someone who joined during the month is counted from that day, unless a first day is set by hand.
-    const joined = u.created && u.created.slice(0, 7) === month ? u.created : null
+    // The record's creation date is only when the employee was typed into the app: when the time clock
+    // already has real days before it (clock-ins, leave), the employee was already there: the whole month counts.
+    const created = u.created && u.created.slice(0, 7) === month ? u.created : null
+    const firstReal = (view.days as any[]).find((d) => ["present", "late", "leave", "sick", "justified"].includes(d.status))?.date as string | undefined
+    const joined = created && firstReal && firstReal < created ? null : created
     const start: string | null = adj?.start || joined
     const days: { date: string; code: Code; label: string; manual?: boolean }[] = []
     for (const d of view.days as any[]) {
