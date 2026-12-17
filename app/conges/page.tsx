@@ -5,7 +5,7 @@
  * Tab 1: leave requests (approve / refuse / cancel an approved one).
  * Tab 2: employee access (identifiant, temporary password, Face ID, leave days).
  */
-import { askConfirm, askText } from "@/components/nice-dialogs"
+import { askConfirm } from "@/components/nice-dialogs"
 import { FaceCamera } from "@/components/face-camera"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -28,6 +28,7 @@ const CHIP: Record<string, string> = {
   "Refusé": "bg-rose-50 text-rose-700 border-rose-200",
   "Annulé": "bg-slate-50 text-slate-500 border-slate-200",
 }
+const nf = (n: number) => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 })
 const btn = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-[.98] disabled:opacity-50"
 
 export default function CongesPage() {
@@ -51,7 +52,25 @@ export default function CongesPage() {
   const [decide, setDecide] = useState<any>(null), [note, setNote] = useState(""), [paid, setPaid] = useState(true)
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   const [secret, setSecret] = useState<any>(null), [copied, setCopied] = useState(false)
-  const [defDays, setDefDays] = useState("")
+  const [defDays, setDefDays] = useState(""), [perMonth, setPerMonth] = useState("")
+  const [picked, setPicked] = useState<number[]>([])
+  const [soldeFor, setSoldeFor] = useState<any[] | null>(null), [soldeVal, setSoldeVal] = useState(""), [soldeErr, setSoldeErr] = useState("")
+  const openSolde = (list: any[]) => {
+    setSoldeErr("")
+    setSoldeVal(list.length === 1 && list[0].remaining != null ? String(list[0].remaining).replace(".", ",") : "")
+    setSoldeFor(list)
+  }
+  const saveSolde = async (clear = false) => {
+    if (!soldeFor) return
+    const v = soldeVal.trim().replace(",", ".")
+    if (!clear && (v === "" || !Number.isFinite(Number(v)))) { setSoldeErr("Écrivez un nombre de jours, par exemple 12 ou 12,5."); return }
+    setBusy(true); setSoldeErr("")
+    const r = await call("solde", { userIds: soldeFor.map((e) => e.id), days: clear ? null : Number(v) })
+    setBusy(false)
+    if (!r.ok) { setSoldeErr(r.message || "Erreur."); return }
+    setNotice(clear ? `Solde congé retiré (${r.count} employé${r.count > 1 ? "s" : ""}).` : `Solde congé de ${nf(Number(v))} j enregistré pour ${r.count} employé${r.count > 1 ? "s" : ""}.`)
+    setSoldeFor(null); setPicked([]); load()
+  }
   const [scan, setScan] = useState<{ id: number; name: string } | null>(null), [scanBusy, setScanBusy] = useState(false), [scanError, setScanError] = useState("")
   const [notice, setNotice] = useState("")
   const [scanDone, setScanDone] = useState(false)
@@ -69,7 +88,7 @@ export default function CongesPage() {
   const load = useCallback(async () => {
     const r = await call("overview")
     if (r.status === 401) { setDenied(true); return }
-    if (r.ok) { setData(r); setDefDays(r.defaultDays == null ? "" : String(r.defaultDays)); setDenied(false) }
+    if (r.ok) { setData(r); setDefDays(r.defaultDays == null ? "" : String(r.defaultDays)); setPerMonth(r.perMonth == null ? "" : String(r.perMonth).replace(".", ",")); setDenied(false) }
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -94,15 +113,6 @@ export default function CongesPage() {
     if (r.password) { setCopied(false); setSecret(r) }
     load()
   }
-  const setDays = async (e: any) => {
-    const v = await askText(`Jours de congé annuel par an pour ${e.name}\n(laisser vide pour utiliser la valeur par défaut)`, { initial: e.ownDays == null ? "" : String(e.ownDays), placeholder: "Par exemple 21 ou 21,5" })
-    if (v === null) return
-    // « 21,5 » is accepted; anything that is not a number is refused instead of silently resetting the employee.
-    const days = v.trim() === "" ? null : Number(v.trim().replace(",", "."))
-    if (days !== null && (!Number.isFinite(days) || days < 0 || days > 365)) { alert("Nombre de jours invalide. Écrivez un nombre, par exemple 21 ou 21,5."); return }
-    act("entitlement", { userId: e.id, days })
-  }
-
   return (
     <div className="flex h-screen overflow-hidden flex-col bg-[#f4f8f5] lg:flex-row">
       <Sidebar />
@@ -206,23 +216,43 @@ export default function CongesPage() {
                 <>
                   {notice && <p className="mb-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700" role="status"><Check className="h-4 w-4" />{notice}</p>}
                   <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#b9cfc4] bg-white p-4 text-sm">
-                    <span className="font-semibold text-[#12332a]">Jours de congé annuel par défaut :</span>
-                    <input value={defDays} onChange={(e) => setDefDays(e.target.value.replace(/[^0-9]/g, ""))} placeholder="non défini" inputMode="numeric" className="h-10 w-28 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] px-3 outline-none" />
-                    <button disabled={defDays === "" || data.admin.role !== "admin"} onClick={() => act("settings", { defaultDays: Number(defDays) })} className={`${btn} bg-[#1f6f54] text-white`}>Enregistrer</button>
-                    <span className="text-xs text-[#6b8279]">S'applique aux employés sans valeur personnelle.</span>
+                    <span className="font-semibold text-[#12332a]">Congé acquis par mois clôturé :</span>
+                    <input value={perMonth} onChange={(e) => setPerMonth(e.target.value.replace(/[^0-9,.]/g, ""))} placeholder="1,5" inputMode="decimal" className="h-10 w-20 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] px-3 outline-none" />
+                    <span className="text-[#4d665d]">jour(s)</span>
+                    <span className="mx-1 hidden h-6 w-px bg-[#dbe7e0] sm:block" />
+                    <span className="font-semibold text-[#12332a]">Congé annuel par défaut :</span>
+                    <input value={defDays} onChange={(e) => setDefDays(e.target.value.replace(/[^0-9]/g, ""))} placeholder="non défini" inputMode="numeric" className="h-10 w-20 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] px-3 outline-none" />
+                    <button disabled={defDays === "" || data.admin.role !== "admin"} onClick={() => act("settings", { defaultDays: Number(defDays), perMonth })} className={`${btn} bg-[#1f6f54] text-white`}>Enregistrer</button>
+                    <span className="w-full text-xs text-[#6b8279]">Chaque mois terminé ajoute ce nombre de jours au solde congé. Le congé annuel par défaut ne sert qu'aux employés sans solde congé.</span>
                   </div>
+                  {picked.length > 0 && (
+                    <div className="sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#1f6f54]/30 bg-[#12332a] p-3 pl-4 text-sm text-white shadow-lg">
+                      <span className="font-bold">{picked.length} employé{picked.length > 1 ? "s" : ""} sélectionné{picked.length > 1 ? "s" : ""}</span>
+                      <span className="flex-1" />
+                      <button onClick={() => openSolde((data.employees as any[]).filter((e) => picked.includes(e.id)))} className={`${btn} bg-[#e6cf7a] text-[#12332a]`}><Palmtree className="h-4 w-4" />Définir le solde congé</button>
+                      <button onClick={() => setPicked([])} className={`${btn} border border-white/30 text-white`}><X className="h-4 w-4" />Annuler</button>
+                    </div>
+                  )}
                   <div className="overflow-x-auto rounded-2xl border border-[#b9cfc4] bg-white shadow-sm">
-                    <table className="w-full min-w-[980px] text-sm">
+                    <table className="w-full min-w-[1020px] text-sm">
                       <thead><tr className="border-b border-[#dbe7e0] text-left text-[11px] uppercase tracking-wider text-[#6b8279]">
-                        <th className="p-4">Employé</th><th className="p-4">Identifiant</th><th className="p-4">Face ID</th><th className="p-4">Congé annuel</th><th className="p-4">Dernière connexion</th><th className="p-4 text-right">Actions</th>
+                        <th className="w-10 py-4 pl-4"><input type="checkbox" aria-label="Tout sélectionner" className="h-4 w-4 accent-[#1f6f54]" checked={employees.length > 0 && employees.every((e: any) => picked.includes(e.id))} onChange={(ev) => setPicked(ev.target.checked ? Array.from(new Set([...picked, ...employees.map((e: any) => e.id)])) : picked.filter((id) => !employees.some((e: any) => e.id === id)))} /></th>
+                        <th className="p-4">Employé</th><th className="p-4">Identifiant</th><th className="p-4">Face ID</th><th className="p-4">Solde congé</th><th className="p-4">Dernière connexion</th><th className="p-4 text-right">Actions</th>
                       </tr></thead>
                       <tbody>
                         {employees.map((e: any) => (
-                          <tr key={e.id} className="border-b border-[#eef4f0] last:border-0">
+                          <tr key={e.id} className={`border-b border-[#eef4f0] last:border-0 ${picked.includes(e.id) ? "bg-[#f1f7f3]" : ""}`}>
+                            <td className="py-4 pl-4"><input type="checkbox" aria-label={`Sélectionner ${e.name}`} className="h-4 w-4 accent-[#1f6f54]" checked={picked.includes(e.id)} onChange={() => setPicked((p) => p.includes(e.id) ? p.filter((x) => x !== e.id) : [...p, e.id])} /></td>
                             <td className="p-4"><p className="font-bold text-[#12332a]">{e.name}</p><p className="text-xs text-[#4d665d]">{e.department}{e.blocked && " · bloqué"}</p></td>
                             <td className="p-4">{e.login ? <><span className="font-mono text-[#12332a]">{e.login}</span><p className="text-xs text-[#6b8279]">{e.locked ? "Verrouillé 15 min" : e.mustChange ? "Mot de passe provisoire" : "Actif"}</p></> : <span className="text-[#8aa398]">Pas d'accès</span>}</td>
                             <td className="p-4">{e.hasFace ? <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-700"><ScanFace className="h-3.5 w-3.5" />Activé</span> : <span className="text-[#8aa398]">—</span>}</td>
-                            <td className="p-4"><button onClick={() => setDays(e)} className="text-left hover:underline" title="Modifier">{e.entitlement == null ? <span className="text-[#8aa398]">non défini</span> : <><b className="text-[#12332a]">{e.remaining}</b> restants / {e.entitlement}</>}{e.pending > 0 && <p className="text-xs text-[#8a6a14]">{e.pending} en attente</p>}</button></td>
+                            <td className="p-4"><button onClick={() => openSolde([e])} className="group text-left" title="Modifier le solde congé">
+                              {e.solde
+                                ? <><span className={`inline-flex items-baseline gap-1 rounded-lg px-2 py-0.5 font-bold ${e.remaining < 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"} group-hover:ring-1 group-hover:ring-[#1f6f54]/40`}>{nf(e.remaining)}<span className="text-xs font-semibold">j</span></span>
+                                    <p className="mt-0.5 text-xs text-[#6b8279]">+{nf(data.perMonth)} j / mois{e.taken > 0 ? ` · ${nf(e.taken)} pris` : ""}</p></>
+                                : e.entitlement == null ? <span className="text-[#8aa398] group-hover:underline">non défini</span>
+                                  : <span className="group-hover:underline"><b className="text-[#12332a]">{nf(e.remaining)}</b> restants / {nf(e.entitlement)}</span>}
+                              {e.pending > 0 && <p className="text-xs text-[#8a6a14]">{nf(e.pending)} en attente</p>}</button></td>
                             <td className="p-4 text-[#4d665d]">{e.lastLogin ? new Date(e.lastLogin).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
                             <td className="p-4">
                               <div className="flex justify-end gap-2">
@@ -262,6 +292,32 @@ export default function CongesPage() {
               <button onClick={() => setDecide(null)} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}>Fermer</button>
               <button onClick={submitDecision} disabled={busy} className={`${btn} flex-1 text-white ${decide.action === "approve" ? "bg-[#1f6f54]" : "bg-rose-600"}`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Confirmer</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {soldeFor && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0c241d]/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={(ev) => { if (ev.target === ev.currentTarget) setSoldeFor(null) }}>
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-[#1f6f54]"><Palmtree className="h-5 w-5" /></span>
+              <div><h2 className="text-xl font-bold text-[#12332a]">Solde congé</h2>
+                <p className="text-sm text-[#4d665d]">{soldeFor.length === 1 ? soldeFor[0].name : `${soldeFor.length} employés sélectionnés`}</p></div>
+            </div>
+            {soldeFor.length > 1 && <div className="mt-3 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">{soldeFor.map((e) => <span key={e.id} className="rounded-full bg-[#f4f8f5] px-2.5 py-1 text-xs font-semibold text-[#12332a]">{e.name}</span>)}</div>}
+            <label className="mt-5 block text-sm font-semibold text-[#12332a]" htmlFor="solde-input">Solde actuel (jours)</label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <button type="button" onClick={() => setSoldeVal((v) => nf(Math.max(-365, (Number(v.replace(",", ".")) || 0) - 0.5)))} className={`${btn} h-12 w-12 border border-[#b9cfc4] bg-white px-0 text-lg text-[#12332a]`}>−</button>
+              <input id="solde-input" autoFocus value={soldeVal} onChange={(e) => setSoldeVal(e.target.value.replace(/[^0-9,.-]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") saveSolde() }} inputMode="decimal" placeholder="ex. 12,5" className="h-12 flex-1 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] px-4 text-center text-xl font-bold text-[#12332a] outline-none focus:border-[#1f6f54]" />
+              <button type="button" onClick={() => setSoldeVal((v) => nf(Math.min(365, (Number(v.replace(",", ".")) || 0) + 0.5)))} className={`${btn} h-12 w-12 border border-[#b9cfc4] bg-white px-0 text-lg text-[#12332a]`}>+</button>
+            </div>
+            <p className="mt-3 rounded-xl bg-[#fbf6e6] px-3 py-2 text-xs text-[#7a5a1c]">À partir d'aujourd'hui, chaque mois terminé ajoute <b>{nf(Number(String(data?.perMonth ?? 1.5)))} jour(s)</b>. Les congés annuels approuvés sont déduits automatiquement.</p>
+            {soldeErr && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{soldeErr}</p>}
+            <div className="mt-4 flex gap-2">
+              <button onClick={() => setSoldeFor(null)} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}>Fermer</button>
+              <button onClick={() => saveSolde()} disabled={busy} className={`${btn} flex-1 bg-[#1f6f54] text-white`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Enregistrer</button>
+            </div>
+            {soldeFor.some((e) => e.solde) && <button onClick={async () => { if (await askConfirm("Retirer le solde congé ? L'employé revient au congé annuel par défaut.")) saveSolde(true) }} className="mt-3 w-full text-center text-xs font-semibold text-rose-600 hover:underline">Retirer le solde congé</button>}
           </div>
         </div>
       )}

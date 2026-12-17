@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentAdmin, openAdminSession, closeAdminSession, sameOrigin,
   hashPassword, tempPassword, faceSignatureMany, faceProbe, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
-  DEFAULT_LEAVE_DAYS_KEY, inScope, monthView, verifyLogin, clientAddress,
+  DEFAULT_LEAVE_DAYS_KEY, MONTHLY_LEAVE_KEY, monthlyLeave, setSolde, validSolde, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
@@ -48,6 +48,7 @@ const ROUTE_PAGES: [RegExp, string[], string[]][] = [
   [/^planning(\/|$)/, ["planning_excel"], ["planning_excel"]],
   [/^forecast(\/|$)/, ["rapport", "payroll", "fiche_payroll", "finance"], ["rapport"]],
   [/^report(\.xlsx)?$/, ["rapport"], ["rapport"]],
+  [/^solde$/, ["conges", "employees"], ["conges", "employees"]],
   [/^(overview|accounts|accounts\/scope|access|access\/remove|entitlement|face\/reset|face\/enroll|face\/probe|leaves(\/.*)?)$/, ["conges"], ["conges"]],
 ]
 async function pageClosed(admin: { username: string; role: string }, route: string, write: boolean) {
@@ -117,6 +118,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       },
     })
 
+    if (route === "solde") {
+      // « Solde congé » of one employee, for the employee form.
+      const r = (await pool.query(`SELECT id, conge_jours, "département" AS departement FROM public.users WHERE id = $1`, [Number(req.nextUrl.searchParams.get("userId"))])).rows[0]
+      if (!r || !inScope(admin, r.departement)) return fail("Employé introuvable.", 404)
+      const b = await leaveBalance(r)
+      return json({ ok: true, perMonth: await monthlyLeave(), balance: b })
+    }
     if (route === "pointage/rules") return json({ ok: true, rules: await getPointageRules(), defaults: DEFAULT_POINTAGE_RULES, canEdit: admin.role === "admin" })
     if (route === "forecast") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
@@ -217,6 +225,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
           id: u.id, name: u.username, department: u.departement || "", blocked: !!u.is_blocked, phone: u.phone || "",
           login: u.login || null, mustChange: !!u.must_change, hasFace: !!u.has_face, lastLogin: u.last_login, locked: !!u.locked,
           ownDays: u.conge_jours, entitlement: b.entitlement, taken: b.taken, pending: b.pending, remaining: b.remaining,
+          solde: b.solde ? { base: b.base, since: b.since, closedMonths: b.closedMonths } : null,
         })
       }
       const leaves = (await pool.query(
@@ -231,7 +240,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
         hasCertificate: !!r.certificate_name, status: r.status, paid: r.paid, decidedBy: r.decided_by, decidedAt: r.decided_at, note: r.decision_note || "", createdAt: r.created_at,
       }))
       const def = await leaveEntitlement({ conge_jours: null })
-      return json({ ok: true, admin, employees, leaves, defaultDays: def })
+      return json({ ok: true, admin, employees, leaves, defaultDays: def, perMonth: await monthlyLeave() })
     }
     return fail("Introuvable.", 404)
   } catch (e) {
@@ -331,13 +340,32 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       await pool.query(`UPDATE public.users SET conge_jours = $2 WHERE id = $1`, [user.id, days])
       return json({ ok: true })
     }
+    if (route === "solde") {
+      // « Solde congé » of one or several employees, counted from today (+ the monthly days at each month's end).
+      const ids: number[] = (Array.isArray(body.userIds) ? body.userIds : [body.userId]).map(Number).filter(Number.isInteger)
+      if (!ids.length || ids.length > 1000) return fail("Choisissez au moins un employé.")
+      const days = validSolde(body.days)
+      if (days === undefined) return fail("Solde invalide (entre -365 et 365 jours).")
+      const rows = (await pool.query(`SELECT id, "département" AS departement FROM public.users WHERE id = ANY($1::int[])`, [ids])).rows
+      const allowed = rows.filter((r: any) => inScope(admin, r.departement)).map((r: any) => r.id)
+      if (!allowed.length) return fail("Employé introuvable.", 404)
+      await setSolde(allowed, days)
+      return json({ ok: true, count: allowed.length })
+    }
     if (route === "settings") {
       if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
       const days = Number(body.defaultDays)
       if (!Number.isInteger(days) || days < 0 || days > 365) return fail("Nombre de jours invalide.")
-      await pool.query(
+      let perMonth: number | null = null
+      if (body.perMonth != null && body.perMonth !== "") {
+        perMonth = Number(String(body.perMonth).replace(",", "."))
+        if (!Number.isFinite(perMonth) || perMonth < 0 || perMonth > 31) return fail("Jours par mois invalides.")
+      }
+      const save = (k: string, v: string) => pool.query(
         `INSERT INTO public.app_settings (key, value) VALUES ($1, $2)
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [DEFAULT_LEAVE_DAYS_KEY, String(days)])
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [k, v])
+      await save(DEFAULT_LEAVE_DAYS_KEY, String(days))
+      if (perMonth != null) await save(MONTHLY_LEAVE_KEY, String(Math.round(perMonth * 100) / 100))
       return json({ ok: true })
     }
 

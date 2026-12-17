@@ -588,10 +588,12 @@ function LeavesTab() {
       <h1 className="text-2xl font-bold">Mes congés</h1>
       <div className="pe-hero pe-rise rounded-[28px] p-6 text-white">
         <div className="relative z-10 flex items-center gap-5">
-          <Ring value={b?.entitlement ? Math.max(0, b.remaining) / b.entitlement : 0} size={116} label={b?.remaining != null ? String(Math.max(0, b.remaining)) : "—"} sub={b?.remaining != null ? "jours restants" : "solde"} />
+          <Ring value={b?.entitlement ? Math.max(0, b.remaining) / b.entitlement : 0} size={116} label={b?.remaining != null ? Math.max(0, b.remaining).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) : "—"} sub={b?.remaining != null ? "jours restants" : "solde"} />
           <div className="text-sm text-white/80">
-            <p className="text-xs font-bold uppercase tracking-[.2em] text-[#e6cf7a]">Congé annuel {b?.year || ""}</p>
-            {b?.entitlement != null
+            <p className="text-xs font-bold uppercase tracking-[.2em] text-[#e6cf7a]">{b?.solde ? "Solde congé" : `Congé annuel ${b?.year || ""}`}</p>
+            {b?.solde
+              ? <p className="mt-2">+<b className="text-white">{Number(b.perMonth).toLocaleString("fr-FR")}</b> jour(s) à la fin de chaque mois{b.taken > 0 && <><br /><b className="text-white">{Number(b.taken).toLocaleString("fr-FR")}</b> pris</>}{b.pending > 0 && <><br /><b className="text-white">{b.pending}</b> en attente de réponse</>}</p>
+              : b?.entitlement != null
               ? <p className="mt-2"><b className="text-white">{b.taken}</b> pris sur {b.entitlement}{b.pending > 0 && <><br /><b className="text-white">{b.pending}</b> en attente de réponse</>}</p>
               : <p className="mt-2">Votre solde n'est pas encore défini. Vous pouvez quand même envoyer une demande.</p>}
           </div>

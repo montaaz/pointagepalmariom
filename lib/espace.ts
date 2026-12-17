@@ -25,6 +25,9 @@ const LOCK_MINUTES = 15
 
 export const LEAVE_TYPES = ["Congé annuel", "Congé maladie", "Congé exceptionnel", "Congé sans solde"] as const
 export const DEFAULT_LEAVE_DAYS_KEY = "conge_jours_par_an"
+/** Days of leave earned at the end of each month, for employees who have a « solde congé ». */
+export const MONTHLY_LEAVE_KEY = "conge_par_mois"
+export const DEFAULT_MONTHLY_LEAVE = 1.5
 
 // ------------------------------------------------------------------ schema
 let initPromise: Promise<void> | null = null
@@ -85,6 +88,8 @@ export const ensureEspaceTables = () => {
       CREATE INDEX IF NOT EXISTS idx_leave_requests_user ON public.leave_requests (user_id, start_date DESC);
       CREATE INDEX IF NOT EXISTS idx_leave_requests_status ON public.leave_requests (status, created_at DESC);
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS conge_jours INTEGER;
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS solde_conge NUMERIC(7,2);
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS solde_conge_at DATE;
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate TEXT;
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate_name VARCHAR(160);
       ALTER TABLE public.logins ADD COLUMN IF NOT EXISTS departments TEXT[];
@@ -437,8 +442,60 @@ export async function leaveEntitlement(user: { conge_jours: number | null }) {
   return Number.isFinite(n) && res.rows[0] ? n : null
 }
 
+export async function monthlyLeave() {
+  const res = await pool.query(`SELECT value FROM public.app_settings WHERE key = $1`, [MONTHLY_LEAVE_KEY]).catch(() => ({ rows: [] as any[] }))
+  const n = Number(res.rows[0]?.value)
+  return res.rows[0] && Number.isFinite(n) && n >= 0 ? n : DEFAULT_MONTHLY_LEAVE
+}
+
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+
+/**
+ * « Solde congé » : the balance the admin entered on a given day, plus the monthly days earned
+ * for every month that has ended since (the month it was entered in included, once it is over),
+ * minus the annual leave taken from that day on.
+ */
+export async function soldeBalance(userId: number) {
+  await ensureEspaceTables()
+  const u = (await pool.query(`SELECT solde_conge, solde_conge_at FROM public.users WHERE id = $1`, [userId])).rows[0]
+  if (!u || u.solde_conge == null) return null
+  const at = u.solde_conge_at ? new Date(u.solde_conge_at) : new Date()
+  const now = new Date()
+  const closedMonths = Math.max(0, (now.getFullYear() * 12 + now.getMonth()) - (at.getFullYear() * 12 + at.getMonth()))
+  const perMonth = await monthlyLeave()
+  const res = await pool.query(
+    `SELECT status, COALESCE(SUM(days), 0) AS d FROM public.leave_requests
+      WHERE user_id = $1 AND type = 'Congé annuel' AND start_date::date >= $2::date
+        AND status IN ('Approuvé', 'En attente') GROUP BY status`, [userId, ymd(at)])
+  const taken = Number(res.rows.find((r: any) => r.status === "Approuvé")?.d || 0)
+  const pending = Number(res.rows.find((r: any) => r.status === "En attente")?.d || 0)
+  const base = Number(u.solde_conge)
+  const entitlement = Math.round((base + closedMonths * perMonth) * 100) / 100
+  return {
+    year: now.getFullYear(), entitlement, taken, pending, remaining: Math.round((entitlement - taken) * 100) / 100,
+    solde: true, base, since: ymd(at), perMonth, closedMonths,
+  }
+}
+
+/** Sets (or clears, with null) the « solde congé » of employees, counted from today. */
+export async function setSolde(userIds: number[], days: number | null) {
+  await ensureEspaceTables()
+  await pool.query(
+    `UPDATE public.users SET solde_conge = $2, solde_conge_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE CURRENT_DATE END
+      WHERE id = ANY($1::int[])`, [userIds, days])
+}
+
+export const validSolde = (v: any): number | null | undefined => {
+  if (v === null || v === "") return null
+  const n = Number(String(v).replace(",", "."))
+  if (!Number.isFinite(n) || n < -365 || n > 365) return undefined
+  return Math.round(n * 100) / 100
+}
+
 /** Annual leave: entitlement, days taken and days waiting, for the current year. */
 export async function leaveBalance(user: { id: number; conge_jours: number | null }, year = new Date().getFullYear()) {
+  const solde = await soldeBalance(user.id)
+  if (solde) return solde
   // A leave that crosses the new year is shared between the two years, in proportion to its calendar days.
   const res = await pool.query(
     `SELECT status, COALESCE(SUM(ROUND(days::numeric
@@ -451,7 +508,7 @@ export async function leaveBalance(user: { id: number; conge_jours: number | nul
   const taken = Number(res.rows.find((r: any) => r.status === "Approuvé")?.d || 0)
   const pending = Number(res.rows.find((r: any) => r.status === "En attente")?.d || 0)
   const entitlement = await leaveEntitlement(user)
-  return { year, entitlement, taken, pending, remaining: entitlement == null ? null : entitlement - taken }
+  return { year, entitlement, taken, pending, remaining: entitlement == null ? null : entitlement - taken, solde: false as const }
 }
 
 export const publicLeave = (r: any) => ({

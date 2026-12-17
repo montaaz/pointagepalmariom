@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
-import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network, ChevronLeft, ChevronRight } from "lucide-react"
+import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network, ChevronLeft, ChevronRight, Palmtree } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useState, useMemo, useEffect, useRef, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
@@ -399,6 +399,28 @@ function EmployeesContent() {
     Array.from(new Set<string>([...uniqueDepartments, "Caissier", "Agent sécurité", "Femme de ménage"]))
       .sort((a, b) => a.localeCompare(b, "fr")), [uniqueDepartments]);
 
+  // « Solde congé » : read and saved through the Congés API (it adds the monthly days by itself).
+  const [solde, setSolde] = useState({ value: "", initial: "", perMonth: 1.5, had: false, taken: 0, loading: false })
+  const loadSolde = async (userId: string | null) => {
+    if (!userId) { setSolde({ value: "", initial: "", perMonth: 1.5, had: false, taken: 0, loading: false }); return }
+    setSolde((s) => ({ ...s, value: "", initial: "", loading: true }))
+    try {
+      const r = await fetch(`/api/admin/espace/solde?userId=${encodeURIComponent(userId)}`, { cache: "no-store" }).then((x) => x.json())
+      const b = r?.balance
+      const v = b?.solde ? String(b.remaining).replace(".", ",") : ""
+      setSolde({ value: v, initial: v, perMonth: Number(r?.perMonth ?? 1.5), had: !!b?.solde, taken: Number(b?.solde ? b.taken : 0), loading: false })
+    } catch { setSolde((s) => ({ ...s, loading: false })) }
+  }
+  const saveSolde = async (userId: string) => {
+    const v = solde.value.trim()
+    if (v === solde.initial.trim()) return
+    if (v === "" && !solde.had) return
+    const days = v === "" ? null : Number(v.replace(",", "."))
+    if (days !== null && !Number.isFinite(days)) throw new Error("Solde congé invalide.")
+    const r = await fetch("/api/admin/espace/solde", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userIds: [Number(userId)], days }) }).then((x) => x.json()).catch(() => null)
+    if (!r?.ok) throw new Error(r?.message || "Le solde congé n'a pas pu être enregistré.")
+  }
+
   const resetForm = () => {
     setFormData({
       name: "",
@@ -575,6 +597,8 @@ function EmployeesContent() {
 
       // Working hours are set in the weekly planning, not here.
 
+      if (newUserId) { try { await saveSolde(String(newUserId)) } catch (err: any) { alert(err.message) } }
+
       setShowAddDialog(false)
       resetForm()
       await refetch()
@@ -620,6 +644,7 @@ function EmployeesContent() {
       sam_in: employee.sam_in || "08:00", sam_out: employee.sam_out || "17:00",
     })
     setShowEditDialog(true)
+    loadSolde(String(employee.id))
   }
 
   const handleUpdateEmployee = async () => {
@@ -660,6 +685,8 @@ function EmployeesContent() {
       }
 
       // Working hours are set in the weekly planning: this form never rewrites them.
+
+      try { await saveSolde(String(selectedEmployee.id)) } catch (err: any) { alert(err.message) }
 
       setShowEditDialog(false)
       setSelectedEmployee(null)
@@ -767,7 +794,7 @@ function EmployeesContent() {
             <div className="em-acts">
               <NotificationBell />
               {canAddEmployee && (
-                <button type="button" className="em-add" onClick={() => setShowAddDialog(true)}><UserPlus />Ajouter un employé</button>
+                <button type="button" className="em-add" onClick={() => { loadSolde(null); setShowAddDialog(true) }}><UserPlus />Ajouter un employé</button>
               )}
             </div>
           </div>
@@ -1083,6 +1110,13 @@ function EmployeesContent() {
                       <Input id="ef-sal" type="text" value="••••••" disabled className="cursor-not-allowed" />
                     )}
                   </div>
+                </div>
+                <div className="ef-f">
+                  <label htmlFor="ef-solde">Solde congé (jours)<small className={solde.value ? "ok" : ""}>+{solde.perMonth.toLocaleString("fr-FR")} j / mois</small></label>
+                  <div className="ef-in"><Palmtree />
+                    <Input id="ef-solde" inputMode="decimal" placeholder={solde.loading ? "Chargement…" : "Ex : 12,5"} disabled={solde.loading} value={solde.value} onChange={(e) => setSolde({ ...solde, value: e.target.value.replace(/[^0-9,.-]/g, "") })} />
+                  </div>
+                  <p className="ef-note">{solde.had ? `Solde actuel${solde.taken > 0 ? `, après ${solde.taken.toLocaleString("fr-FR")} j de congé pris` : ""}. ` : ""}Chaque mois terminé ajoute {solde.perMonth.toLocaleString("fr-FR")} jour(s) automatiquement.</p>
                 </div>
               </div>
             </section>
@@ -1859,6 +1893,7 @@ const EM_CSS = `
 .ef-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
 .ef-f{display:flex;flex-direction:column;gap:7px;min-width:0}
 .ef-f.wide{grid-column:1/-1}
+.ef-note{margin:0;font-size:11.5px;line-height:1.4;color:#6b8379}
 .ef-f>label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#12332a}
 .ef-f>label i{font-style:normal;color:#d24b3e}
 .ef-f>label small{margin-left:auto;padding:1px 8px;border-radius:999px;background:#eef4f1;color:#6b8379;font-size:11.5px;font-weight:800;transition:background .2s,color .2s}
