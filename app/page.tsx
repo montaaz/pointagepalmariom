@@ -157,7 +157,7 @@ function DashboardContent() {
     variables: { date: today },
     fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
-    pollInterval: 60000, // Poll every 60 seconds
+    pollInterval: 30000, // Temps réel : toutes les 30 secondes
     onCompleted: (data) => {
     },
     onError: (error) => {
@@ -257,6 +257,18 @@ function DashboardContent() {
     const absentsCount = validPersonnel.filter((p: any) => p.state === "Absent" || p.state === "Missing_Exit").length;
     const reposCount = validPersonnel.filter((p: any) => p.state === "Repos").length;
 
+    // Sur place en ce moment : a pointé son entrée et pas encore sa sortie.
+    // En coupure : sorti à la pause (P1 sortie) jusqu'au retour (P2 entrée).
+    const t = (v: any) => (v && /\d/.test(String(v)) ? String(v) : null);
+    const isOnSite = (p: any) => {
+      if (!t(p.clockIn) && !t(p.p1_in)) return false;
+      if (t(p.p2_in)) return !t(p.p2_out);
+      if (t(p.p1_out)) return false;
+      return !t(p.clockOut);
+    };
+    const onSiteCount = validPersonnel.filter(isOnSite).length;
+    const leftCount = Math.max(0, presentCount - expectedToday.filter((p: any) => (p.state === "Présent" || p.state === "Retard") && isOnSite(p)).length);
+
     const attendanceRate = expectedToday.length > 0 ? Math.round((presentCount / expectedToday.length) * 100) : 0;
 
     const totalDelayMins = expectedToday.reduce((sum: number, p: any) => {
@@ -288,6 +300,8 @@ function DashboardContent() {
       totalPenaltiesAndAbsences,
       resteAPayer,
       presentCount,
+      onSiteCount,
+      leftCount,
       retardsCount,
       absentsCount,
       reposCount,
@@ -328,6 +342,8 @@ function DashboardContent() {
     resteAPayer = 0,
     totalPenaltiesAndAbsences = 0,
     presentCount = 0,
+    onSiteCount = 0,
+    leftCount = 0,
     retardsCount = 0,
     absentsCount = 0,
     reposCount = 0,
@@ -384,7 +400,7 @@ function DashboardContent() {
                     Bonjour {currentUser.name},
                     <span className="block text-white/70">
                       {canSee('dashboard', 'presence_actuelle')
-                        ? `${presentCount} collaborateur${presentCount > 1 ? "s" : ""} au travail.`
+                        ? `${onSiteCount} collaborateur${onSiteCount > 1 ? "s" : ""} au travail.`
                         : "bonne journée de travail."}
                     </span>
                   </h2>
@@ -440,10 +456,10 @@ function DashboardContent() {
               {canSee('dashboard', 'presence_actuelle') && (
                 <StatCard
                   title="Présence Actuelle"
-                  value={presentCount}
+                  value={onSiteCount}
                   icon={CheckCircle}
                   color="copper"
-                  change={`${attendanceRate}% du personnel au travail`}
+                  change={`Sur place · ${leftCount} sorti${leftCount > 1 ? "s" : ""} sur ${presentCount} pointé${presentCount > 1 ? "s" : ""}`}
                   trend="neutral"
                   href="/attendance"
                 />
