@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Clock, CheckCircle, Search, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Users, Filter, XCircle, Award, TrendingUp, Coffee } from "lucide-react"
+import { Clock, CheckCircle, Search, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Users, Filter, XCircle, Award, TrendingUp, Coffee, Radio } from "lucide-react"
 import { useState, useMemo, Suspense, useEffect, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { gql, useQuery, useMutation } from "@apollo/client"
@@ -19,6 +19,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Label } from "@/components/ui/label"
 import { startOfMonth, endOfMonth } from "date-fns"
 import { PardonModal } from "@/components/pardon-modal"
+
+// Sur place en ce moment : a pointé son entrée et pas encore sa sortie.
+// En coupure : sorti à la pause (P1 sortie) jusqu'au retour (P2 entrée).
+const hasTime = (v: any) => !!v && /\d/.test(String(v))
+const isOnSite = (p: any) => {
+  if (!hasTime(p.clockIn) && !hasTime(p.p1_in)) return false
+  if (hasTime(p.p2_in)) return !hasTime(p.p2_out)
+  if (hasTime(p.p1_out)) return false
+  return !hasTime(p.clockOut)
+}
 
 const GET_PERSONNEL_STATUS = gql`
   query GetPersonnelStatus($date: String) {
@@ -136,7 +146,7 @@ function AttendanceContent() {
   const [date, setDate] = useState<Date>(getLogicalNow())
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedDept, setSelectedDept] = useState("all")
-  const [statusFilter, setStatusFilter] = useState<"all" | "Present" | "Absent" | "Retard" | "Repos">("all")
+  const [statusFilter, setStatusFilter] = useState<"all" | "Present" | "OnSite" | "Absent" | "Retard" | "Repos">("all")
   const [showTopPerformers, setShowTopPerformers] = useState(false)
   const [showPrimeDialog, setShowPrimeDialog] = useState(false)
   const [selectedPerformer, setSelectedPerformer] = useState<any>(null)
@@ -171,11 +181,14 @@ function AttendanceContent() {
   }
 
   const formattedDate = format(date, "yyyy-MM-dd");
+  const isToday = formattedDate === format(getLogicalNow(), "yyyy-MM-dd");
 
   const { data, loading, error, refetch } = useQuery(GET_PERSONNEL_STATUS, {
     variables: {
       date: formattedDate
     },
+    pollInterval: isToday ? 30000 : 0, // Temps réel pour aujourd'hui
+
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-and-network",
     notifyOnNetworkStatusChange: false,
@@ -282,6 +295,8 @@ function AttendanceContent() {
     // Filter by click-status
     if (statusFilter === "Present") {
       filtered = filtered.filter((p: any) => p.state === "Présent" || p.state === "Retard");
+    } else if (statusFilter === "OnSite") {
+      filtered = filtered.filter(isOnSite);
     } else if (statusFilter === "Absent") {
       filtered = filtered.filter((p: any) => p.state === "Absent" || p.state === "Missing_Exit");
     } else if (statusFilter === "Retard") {
@@ -308,6 +323,8 @@ function AttendanceContent() {
   const validPersonnel = allPersonnel.filter((p: any) => p.user.role !== "admin");
   const presentCount = validPersonnel.filter((p: any) => p.state === "Présent" || p.state === "Retard").length;
   const retardCount = validPersonnel.filter((p: any) => p.state === "Retard").length;
+  const onSiteCount = validPersonnel.filter(isOnSite).length;
+  const leftCount = validPersonnel.filter((p: any) => (p.state === "Présent" || p.state === "Retard") && !isOnSite(p)).length;
   const absentCount = validPersonnel.filter((p: any) => p.state === "Absent" || p.state === "Missing_Exit").length;
   const reposCount = validPersonnel.filter((p: any) => p.state === "Repos").length;
   const totalCount = validPersonnel.length;
@@ -411,7 +428,7 @@ function AttendanceContent() {
         <div className="p-6 sm:p-8 lg:p-10 space-y-8">
 
           {/* Stats Cards */}
-          <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+          <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             <Card
               onClick={() => toggleFilter("Present")}
               className={cn(
@@ -430,6 +447,30 @@ function AttendanceContent() {
                   </div>
                 </div>
                 {statusFilter === "Present" && <Filter className="h-5 w-5 text-emerald-500 animate-pulse" />}
+              </div>
+            </Card>
+
+            <Card
+              onClick={() => toggleFilter("OnSite")}
+              title={isToday ? "Personnes au travail en ce moment : entrée pointée, sortie pas encore pointée" : "Personnes sans sortie pointée ce jour-là"}
+              className={cn(
+                "relative border-[#b9cfc4] bg-white p-4 xl:p-5 shadow-md rounded-2xl border-l-4 cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]",
+                statusFilter === "OnSite" ? "border-l-teal-700 ring-2 ring-teal-500/20 bg-teal-50/10" : "border-l-teal-600 opacity-80"
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0 text-teal-800">
+                  <div className="relative rounded-full bg-teal-50 p-2.5 shrink-0">
+                    <Radio className="h-5 w-5 sm:h-6 sm:w-6" />
+                    {isToday && <span className="absolute right-0.5 top-0.5 flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide opacity-70 whitespace-nowrap">{isToday ? "Sur place" : "Sans sortie"}</p>
+                    <p className="text-2xl sm:text-3xl font-black leading-tight">{onSiteCount}</p>
+                    {isToday && <p className="whitespace-nowrap text-[11px] font-semibold text-teal-700/70">{leftCount} sorti{leftCount > 1 ? "s" : ""}</p>}
+                  </div>
+                </div>
+                {statusFilter === "OnSite" && <Filter className="absolute right-3 top-3 h-4 w-4 text-teal-500 animate-pulse" />}
               </div>
             </Card>
 
