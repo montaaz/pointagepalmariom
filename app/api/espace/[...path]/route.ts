@@ -196,6 +196,19 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
 
     if (user.must_change) return fail("Choisissez d'abord votre mot de passe personnel.", 403)
 
+    if (route === "identifiant") {
+      // The employee changes the identifier he signs in with; his password confirms it is him.
+      if (!verifyPassword(String(body.current || ""), user.password_hash)) {
+        await registerFailure(user.id)
+        return fail("Mot de passe incorrect.", 401)
+      }
+      const wanted = String(body.login || "").trim().toLowerCase()
+      if (!/^[a-z0-9._-]{3,60}$/.test(wanted)) return fail("Identifiant : 3 à 60 caractères, lettres minuscules, chiffres, point ou tiret.")
+      if ((await pool.query(`SELECT 1 FROM public.employee_accounts WHERE LOWER(login) = $1 AND user_id <> $2`, [wanted, user.id])).rows.length) return fail("Cet identifiant est déjà utilisé.", 409)
+      await pool.query(`UPDATE public.employee_accounts SET login = $2 WHERE user_id = $1`, [user.id, wanted])
+      return json({ ok: true, login: wanted })
+    }
+
     if (route === "face") {
       // Turning Face ID on asks for the password again.
       if (!verifyPassword(String(body.password || ""), user.password_hash)) {

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Sidebar } from "@/components/sidebar"
 import {
   Palmtree, KeyRound, ScanFace, Check, X, Search, Loader2, Copy, ShieldAlert, RefreshCw, Trash2, Smartphone, Clock3, FileText,
+  Pencil, Eye, EyeOff,
 } from "lucide-react"
 
 const call = async (path: string, body?: any) => {
@@ -52,6 +53,9 @@ export default function CongesPage() {
   const [decide, setDecide] = useState<any>(null), [note, setNote] = useState(""), [paid, setPaid] = useState(true)
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   const [secret, setSecret] = useState<any>(null), [copied, setCopied] = useState(false)
+  // « Accès » window of one employee: where to connect, the identifier and a password the admin can write.
+  const [acc, setAcc] = useState<any>(null), [accLogin, setAccLogin] = useState(""), [accPass, setAccPass] = useState(""), [accShow, setAccShow] = useState(false), [accErr, setAccErr] = useState("")
+  const openAcc = (e: any) => { setAcc(e); setAccLogin(e.login || ""); setAccPass(""); setAccShow(false); setAccErr("") }
   const [defDays, setDefDays] = useState(""), [perMonth, setPerMonth] = useState("")
   const [picked, setPicked] = useState<number[]>([])
   const [soldeFor, setSoldeFor] = useState<any[] | null>(null), [soldeVal, setSoldeVal] = useState(""), [soldeErr, setSoldeErr] = useState("")
@@ -112,6 +116,17 @@ export default function CongesPage() {
     if (!r.ok) { alert(r.message || "Erreur."); return }
     if (r.password) { setCopied(false); setSecret(r) }
     load()
+  }
+  const saveAcc = async () => {
+    if (!acc) return
+    const login = accLogin.trim().toLowerCase()
+    if (acc.login && login === acc.login && !accPass) { setAcc(null); return }
+    setBusy(true); setAccErr("")
+    const r = await call("access/update", { userId: acc.id, login, password: accPass })
+    setBusy(false)
+    if (!r.ok) { setAccErr(r.message || "Erreur."); return }
+    setAcc(null); load()
+    if (r.password) { setCopied(false); setSecret(r) } else setNotice(`Identifiant de ${acc.name} : ${r.login}`)
   }
   return (
     <div className="flex h-screen overflow-hidden flex-col bg-[#f4f8f5] lg:flex-row">
@@ -244,7 +259,7 @@ export default function CongesPage() {
                           <tr key={e.id} className={`border-b border-[#eef4f0] last:border-0 ${picked.includes(e.id) ? "bg-[#f1f7f3]" : ""}`}>
                             <td className="py-4 pl-4"><input type="checkbox" aria-label={`Sélectionner ${e.name}`} className="h-4 w-4 accent-[#1f6f54]" checked={picked.includes(e.id)} onChange={() => setPicked((p) => p.includes(e.id) ? p.filter((x) => x !== e.id) : [...p, e.id])} /></td>
                             <td className="p-4"><p className="font-bold text-[#12332a]">{e.name}</p><p className="text-xs text-[#4d665d]">{e.department}{e.blocked && " · bloqué"}</p></td>
-                            <td className="p-4">{e.login ? <><span className="font-mono text-[#12332a]">{e.login}</span><p className="text-xs text-[#6b8279]">{e.locked ? "Verrouillé 15 min" : e.mustChange ? "Mot de passe provisoire" : "Actif"}</p></> : <span className="text-[#8aa398]">Pas d'accès</span>}</td>
+                            <td className="p-4"><button type="button" onClick={() => openAcc(e)} title="Voir et modifier l'accès" className="group text-left">{e.login ? <><span className="inline-flex items-center gap-1.5 font-mono text-[#12332a] group-hover:underline">{e.login}<Pencil className="h-3.5 w-3.5 text-[#1f6f54]" /></span><p className="text-xs text-[#6b8279]">{e.locked ? "Verrouillé 15 min" : e.mustChange ? "Mot de passe provisoire" : "Actif"}</p></> : <span className="inline-flex items-center gap-1.5 text-[#8aa398] group-hover:underline">Pas d'accès<Pencil className="h-3.5 w-3.5" /></span>}</button></td>
                             <td className="p-4">{e.hasFace ? <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-700"><ScanFace className="h-3.5 w-3.5" />Activé</span> : <span className="text-[#8aa398]">—</span>}</td>
                             <td className="p-4"><button onClick={() => openSolde([e])} className="group text-left" title="Modifier le solde congé">
                               {e.solde
@@ -256,6 +271,7 @@ export default function CongesPage() {
                             <td className="p-4 text-[#4d665d]">{e.lastLogin ? new Date(e.lastLogin).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
                             <td className="p-4">
                               <div className="flex justify-end gap-2">
+                                <button onClick={() => openAcc(e)} title="Voir l'accès : adresse, identifiant, mot de passe" className={`${btn} border border-[#b9cfc4] bg-white text-[#12332a]`}><Eye className="h-4 w-4" />Accès</button>
                                 <button onClick={() => act("access", { userId: e.id }, e.login ? `Donner un nouveau mot de passe provisoire à ${e.name} ? L'ancien ne fonctionnera plus.` : undefined)} className={`${btn} bg-[#1f6f54] text-white`}><KeyRound className="h-4 w-4" />{e.login ? "Nouveau mot de passe" : "Créer l'accès"}</button>
                                 {e.login && <button onClick={() => { setScanError(""); setNotice(""); setScan({ id: e.id, name: e.name }) }} title={e.hasFace ? "Refaire le scan du visage" : "Scanner le visage"} className={`${btn} border border-[#ead9a0] bg-[#fbf6e6] text-[#7a5a1c]`}><ScanFace className="h-4 w-4" />{e.hasFace ? "Refaire" : "Face ID"}</button>}
                                 {e.hasFace && <button onClick={() => act("face/reset", { userId: e.id }, `Effacer le Face ID de ${e.name} ?`)} title="Effacer le Face ID" className={`${btn} border border-[#b9cfc4] bg-white text-[#12332a]`}><X className="h-4 w-4" /></button>}
@@ -324,18 +340,47 @@ export default function CongesPage() {
 
       {scan && <FaceCamera label={`Face ID · ${scan.name}`} title="Scanner le visage de l'employé" hint="Tournez la caméra vers l'employé : son visage dans le cercle, puis qu'il fasse un cercle avec la tête." busy={scanBusy} error={scanError} done={scanDone} onShot={enrollFace} onClose={() => setScan(null)} probe={probeFace} />}
 
+      {acc && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0c241d]/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setAcc(null) }}>
+          <form onSubmit={(ev) => { ev.preventDefault(); saveAcc() }} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <h2 className="text-xl font-bold text-[#12332a]">Accès de {acc.name}</h2>
+            <p className="mt-1 text-sm text-[#4d665d]">{acc.login ? "Ce qu'il faut à l'employé pour se connecter à son espace." : "Cet employé n'a pas encore d'accès : écrivez un identifiant et un mot de passe pour le créer."}</p>
+            <div className="mt-4 rounded-2xl bg-[#f4f8f5] p-4 text-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#6b8279]">Adresse de connexion</p>
+              <p className="mt-0.5 break-all font-mono font-bold text-[#12332a]">{typeof window !== "undefined" ? window.location.origin : ""}/espace</p>
+              {acc.login && <p className="mt-2 text-xs text-[#4d665d]">{acc.locked ? "Compte verrouillé 15 min (trop d'essais)" : acc.mustChange ? "Mot de passe provisoire, pas encore remplacé par l'employé" : "Accès actif"}{acc.lastLogin ? ` · dernière connexion ${new Date(acc.lastLogin).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : " · jamais connecté"}</p>}
+            </div>
+            <label className="mt-4 block text-sm font-semibold text-[#12332a]">Identifiant
+              <input value={accLogin} onChange={(ev) => setAccLogin(ev.target.value.toLowerCase())} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" placeholder="prenom.nom" className="mt-1.5 h-11 w-full rounded-xl border border-[#b9cfc4] bg-white px-3 font-mono text-[15px] outline-none focus:border-[#1f6f54]" />
+            </label>
+            <label className="mt-3 block text-sm font-semibold text-[#12332a]">{acc.login ? "Nouveau mot de passe (laisser vide pour garder l'actuel)" : "Mot de passe"}
+              <span className="relative mt-1.5 block">
+                <input type={accShow ? "text" : "password"} value={accPass} onChange={(ev) => setAccPass(ev.target.value)} autoComplete="new-password" placeholder="Au moins 8 caractères, lettres et chiffres" className="h-11 w-full rounded-xl border border-[#b9cfc4] bg-white px-3 pr-11 text-[15px] outline-none focus:border-[#1f6f54]" />
+                <button type="button" onClick={() => setAccShow(!accShow)} aria-label={accShow ? "Cacher le mot de passe" : "Afficher le mot de passe"} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#1f6f54]">{accShow ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+              </span>
+            </label>
+            {acc.login && <p className="mt-2 text-xs text-[#6b8279]">Le mot de passe actuel ne peut pas être affiché : il est enregistré chiffré. Pour le connaître, écrivez-en un nouveau ici.</p>}
+            {accErr && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700" role="alert">{accErr}</p>}
+            <div className="mt-5 flex gap-2">
+              <button type="button" onClick={() => setAcc(null)} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}>Fermer</button>
+              <button type="submit" disabled={busy} className={`${btn} flex-1 bg-[#1f6f54] text-white disabled:opacity-50`}>{acc.login ? "Enregistrer" : "Créer l'accès"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {secret && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0c241d]/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <h2 className="text-xl font-bold text-[#12332a]">Accès de {secret.name}</h2>
-            <p className="mt-1 text-sm text-[#4d665d]">Notez ces informations maintenant : le mot de passe provisoire ne sera plus affiché. L'employé devra le remplacer à sa première connexion.</p>
+            <p className="mt-1 text-sm text-[#4d665d]">{secret.chosen ? "Notez ces informations maintenant : le mot de passe ne sera plus affiché." : "Notez ces informations maintenant : le mot de passe provisoire ne sera plus affiché. L'employé devra le remplacer à sa première connexion."}</p>
             <div className="mt-4 space-y-2 rounded-2xl bg-[#f4f8f5] p-4 font-mono text-sm">
               <p><span className="text-[#6b8279]">Adresse : </span>{typeof window !== "undefined" ? window.location.origin : ""}/espace</p>
               <p><span className="text-[#6b8279]">Identifiant : </span><b>{secret.login}</b></p>
               <p><span className="text-[#6b8279]">Mot de passe : </span><b>{secret.password}</b></p>
             </div>
             <div className="mt-4 flex gap-2">
-              <button onClick={() => { navigator.clipboard?.writeText(`Espace employé : ${window.location.origin}/espace\nIdentifiant : ${secret.login}\nMot de passe provisoire : ${secret.password}`); setCopied(true) }} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}><Copy className="h-4 w-4" />{copied ? "Copié" : "Copier"}</button>
+              <button onClick={() => { navigator.clipboard?.writeText(`Espace employé : ${window.location.origin}/espace\nIdentifiant : ${secret.login}\nMot de passe${secret.chosen ? "" : " provisoire"} : ${secret.password}`); setCopied(true) }} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}><Copy className="h-4 w-4" />{copied ? "Copié" : "Copier"}</button>
               <button onClick={() => setSecret(null)} className={`${btn} flex-1 bg-[#1f6f54] text-white`}>J'ai noté</button>
             </div>
             <button onClick={() => { setScanError(""); setScan({ id: secret.userId, name: secret.name }) }} className={`${btn} mt-2 w-full border border-[#ead9a0] bg-gradient-to-r from-[#fbf6e6] to-white text-[#7a5a1c]`}><ScanFace className="h-4 w-4" />Scanner son visage maintenant (Face ID)</button>

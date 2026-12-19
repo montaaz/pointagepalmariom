@@ -217,6 +217,26 @@ function Login({ device, onDone }: { device: { name: string } | null; onDone: ()
   )
 }
 
+function LoginForm({ login, onDone }: { login: string; onDone: (login: string) => void }) {
+  const [next, setNext] = useState(login || ""), [current, setCurrent] = useState("")
+  const [busy, setBusy] = useState(false), [error, setError] = useState("")
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(""); setBusy(true)
+    const r = await api("identifiant", { login: next, current })
+    setBusy(false)
+    if (r.ok) onDone(r.login); else setError(r.message || "Erreur.")
+  }
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <input className="pe-in" type="text" placeholder="Nouvel identifiant" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" value={next} onChange={(e) => setNext(e.target.value.toLowerCase())} required />
+      <input className="pe-in" type="password" placeholder="Votre mot de passe (pour confirmer)" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+      <p className="text-xs text-[#6b8279]">3 à 60 caractères : lettres minuscules, chiffres, point ou tiret. Vous vous connecterez avec ce nouvel identifiant.</p>
+      {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700" role="alert">{error}</p>}
+      <button className="pe-btn flex w-full items-center justify-center gap-2 px-5 py-3.5" disabled={busy}>{busy && <Loader2 className="h-5 w-5 animate-spin" />}Enregistrer</button>
+    </form>
+  )
+}
+
 // --------------------------------------------------------- First password
 function PasswordForm({ first, onDone }: { first?: boolean; onDone: () => void }) {
   const [current, setCurrent] = useState(""), [next, setNext] = useState(""), [again, setAgain] = useState("")
@@ -653,7 +673,7 @@ function LeavesTab() {
 // ---------------------------------------------------------------- Profile
 function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLogout: (forget: boolean) => void }) {
   const [photo, setPhoto] = useState<string | null>(null)
-  const [pw, setPw] = useState(false), [saved, setSaved] = useState("")
+  const [pw, setPw] = useState(false), [saved, setSaved] = useState(""), [idf, setIdf] = useState(false)
   const [step, setStep] = useState<"" | "camera">(""), [facePw, setFacePw] = useState("")
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   useEffect(() => { api("photo").then((r) => r.ok && setPhoto(r.photo)) }, [])
@@ -688,6 +708,15 @@ function ProfileTab({ me, reload, onLogout }: { me: Me; reload: () => void; onLo
       </div>
 
       <PushCard kind="employee" className="pe-rise" />
+
+      <div className="pe-card pe-rise p-5">
+        <button onClick={() => setIdf(!idf)} className="flex w-full items-center gap-4 text-left">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e9f1ec] text-[#1f6f54]"><UserRound className="h-6 w-6" /></span>
+          <span className="flex-1 min-w-0"><span className="block font-bold">Identifiant</span><span className="block truncate text-sm text-[#4d665d]">{me.login} · changer mon identifiant</span></span>
+          <ChevronRight className={`h-5 w-5 text-[#8aa398] transition ${idf ? "rotate-90" : ""}`} />
+        </button>
+        {idf && <div className="mt-4"><LoginForm login={me.login} onDone={() => { setIdf(false); setSaved("Identifiant modifié."); reload() }} /></div>}
+      </div>
 
       <div className="pe-card pe-rise p-5">
         <button onClick={() => setPw(!pw)} className="flex w-full items-center gap-4 text-left">

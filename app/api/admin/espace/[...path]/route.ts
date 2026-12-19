@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentAdmin, openAdminSession, closeAdminSession, sameOrigin,
-  hashPassword, tempPassword, faceSignatureMany, faceProbe, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
+  hashPassword, passwordProblem, tempPassword, faceSignatureMany, faceProbe, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
   DEFAULT_LEAVE_DAYS_KEY, MONTHLY_LEAVE_KEY, monthlyLeave, setSolde, setCredits, monthSoldes, validSolde, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
@@ -354,6 +354,29 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       await pool.query(`DELETE FROM public.employee_sessions WHERE user_id = $1`, [user.id])
       // The temporary password is shown once, here; only its hash is kept.
       return json({ ok: true, login, password, name: user.username, userId: user.id })
+    }
+    if (route === "access/update") {
+      // The admin changes the identifier and / or writes the password himself (an access is created when there is none).
+      const user = await needUser()
+      if (!user) return fail("Employé introuvable.", 404)
+      const existing = (await pool.query(`SELECT login FROM public.employee_accounts WHERE user_id = $1`, [user.id])).rows[0]
+      const wanted = String(body.login || "").trim().toLowerCase()
+      const password = typeof body.password === "string" ? body.password : ""
+      if (wanted && !/^[a-z0-9._-]{3,60}$/.test(wanted)) return fail("Identifiant : 3 à 60 caractères, lettres, chiffres, point ou tiret.")
+      if (password) { const problem = passwordProblem(password); if (problem) return fail(problem) }
+      if (!existing && !password) return fail("Écrivez un mot de passe pour créer cet accès.")
+      const login = wanted || existing?.login || await freeLogin(slug(user.username), user.id)
+      if ((await pool.query(`SELECT 1 FROM public.employee_accounts WHERE LOWER(login) = $1 AND user_id <> $2`, [login, user.id])).rows.length) return fail("Cet identifiant est déjà utilisé.", 409)
+      if (!existing) {
+        await pool.query(`INSERT INTO public.employee_accounts (user_id, login, password_hash, must_change) VALUES ($1, $2, $3, FALSE)`, [user.id, login, hashPassword(password)])
+      } else if (password) {
+        await pool.query(`UPDATE public.employee_accounts SET login = $2, password_hash = $3, must_change = FALSE, failed = 0, locked_until = NULL WHERE user_id = $1`, [user.id, login, hashPassword(password)])
+        await pool.query(`DELETE FROM public.employee_sessions WHERE user_id = $1`, [user.id])
+      } else {
+        await pool.query(`UPDATE public.employee_accounts SET login = $2 WHERE user_id = $1`, [user.id, login])
+      }
+      // The password the admin just wrote is sent back once, for the summary to hand to the employee.
+      return json({ ok: true, login, password: password || undefined, chosen: !!password, name: user.username, userId: user.id })
     }
     if (route === "access/remove") {
       const user = await needUser()

@@ -3397,12 +3397,22 @@ const resolvers: any = {
 
       if (updates.length === 0) throw new Error("No fields to update");
 
+      // The identifier can be changed: it must stay unique, and the old one stops working at once.
+      const before = (await pool.query(`SELECT username FROM public.logins WHERE id = $1`, [loginId])).rows[0];
+      const renamed = !!username && !!before && String(username) !== String(before.username);
+      if (renamed) {
+        if (!/^[^\s]{3,60}$/.test(String(username))) throw new Error("Identifiant : 3 à 60 caractères, sans espace.");
+        const taken = await pool.query(`SELECT 1 FROM public.logins WHERE LOWER(username) = LOWER($1) AND id <> $2`, [username, loginId]);
+        if (taken.rows.length) throw new Error("Cet identifiant est déjà utilisé par un autre compte.");
+      }
+
       const res = await pool.query(
         `UPDATE public.logins SET ${updates.join(', ')} WHERE id = $1 RETURNING *`,
         params
       );
       if (res.rows.length === 0) throw new Error("Compte introuvable dans la table logins.");
       const row = res.rows[0];
+      if (renamed) await closeSessionsOf(before.username).catch(() => { });
       // A new password, name or role signs that account out everywhere.
       if (password || username || role) await closeSessionsOf(row.username).catch(() => { });
       await createNotification('system', "Action Administrative: Accès Modifié", `Le compte d'accès de ${row.username} a été mis à jour par un administrateur.`, null, context.userDone);

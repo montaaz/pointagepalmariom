@@ -702,8 +702,11 @@ export default function ManagementPage() {
                                             placeholder="Ex: admin_palmarium"
                                             autoComplete="off"
                                             className="bg-white border-[#b9cfc4]/30 h-11 font-bold text-[#12332a] focus:ring-2 focus:ring-[#1f6f54]/20"
-                                            disabled={!isAddMode}
+                                            disabled={!isAddMode && String(selectedUser?.id || "").startsWith("user-")}
                                         />
+                                        {!isAddMode && selectedUser && editUsername !== selectedUser.username && (
+                                            <p className="text-[11px] font-semibold text-amber-700 ml-1">Ce compte devra se reconnecter avec le nouvel identifiant.</p>
+                                        )}
                                     </div>
                                     <div className="space-y-1.5">
                                         <Label className="text-[#4d665d] font-black text-[10px] uppercase tracking-widest ml-1">Rôle Système</Label>
