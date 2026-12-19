@@ -460,6 +460,16 @@ const formatTime = (dateValue: any) => {
 
 // An employee whose planning gives the hours of the day (in / out) is judged on those hours,
 // whatever the old « fixe » flag says: what the Planning shows is what is counted.
+// A night post may end late (overtime, the replacement came late): its morning exit is accepted up to
+// NIGHT_EXIT_GRACE minutes after the planned end, but never later than 1 hour before the next planned start.
+const NIGHT_EXIT_GRACE = 6 * 60;
+const nightExitEnd = (out: number, margin: number, sch: any, nextCol: string) => {
+  let end = 1440 + out + Math.max(margin, NIGHT_EXIT_GRACE);
+  const shift = String(sch?.[nextCol] || '').trim().toLowerCase();
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(sch?.[`${nextCol}_in`] || sch?.fixed_in || ''));
+  if (shift && shift !== 'repos' && m) end = Math.min(end, 1440 + Number(m[1]) * 60 + Number(m[2]) - 60);
+  return Math.max(end, 1440 + out + margin);
+};
 const hasTime = (v: any) => !!v && /\d{1,2}:\d{2}/.test(String(v));
 const hasOwnHours = (sch: any) => !!sch && ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'].some((c) => !!sch[`${c}_in`] && !!sch[`${c}_out`]);
 
@@ -1249,17 +1259,17 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
     const punchMs = (p: any) => parseMachineDate(p.device_time).getTime();
     if (nightNow) {
       const from = dayBase + (nightNow.in - NIGHT_MARGIN) * 60000;
-      const to = dayBase + (1440 + nightNow.out + NIGHT_MARGIN) * 60000;
+      const to = dayBase + nightExitEnd(nightNow.out, NIGHT_MARGIN, scheduleOfUser, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000;
       userPunches = [...userPunches, ...(nextPunchesByUser.get(userIdNum) || [])].filter((p: any) => punchMs(p) >= from && punchMs(p) <= to);
     } else if (nightBefore) {
       // The first punches of this morning close last night's post.
-      let cut = dayBase + (nightBefore.out + NIGHT_MARGIN) * 60000;
+      let cut = dayBase + (nightExitEnd(nightBefore.out, NIGHT_MARGIN, scheduleOfUser, dayCol) - 1440) * 60000;
       const startsAt = usesDayHours(user, scheduleOfUser) && String(scheduleOfUser?.[dayCol] || '').trim().toLowerCase() !== 'repos'
         ? minutesOf(scheduleOfUser?.[`${dayCol}_in`]) : null;
       if (startsAt !== null) cut = Math.min(cut, dayBase + (startsAt - 60) * 60000);
       userPunches = userPunches.filter((p: any) => punchMs(p) > cut);
     }
-    const nightEndsAt = nightNow ? dayBase + (1440 + nightNow.out + NIGHT_MARGIN) * 60000 : 0;
+    const nightEndsAt = nightNow ? dayBase + nightExitEnd(nightNow.out, NIGHT_MARGIN, scheduleOfUser, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000 : 0;
     userPunches.sort((a: any, b: any) => parseMachineDate(a.device_time).getTime() - parseMachineDate(b.device_time).getTime());
 
     // Deduplicate: ignore punches within 60 seconds of each other (prevents double-tap issues)
@@ -2806,10 +2816,10 @@ const resolvers: any = {
         const nightBefore = dayHours && !nightNow ? nightOn(schedule, prevCol) : null;
         const punchAt = (p: any) => parseMachineDate(p.device_time).getTime();
         if (nightNow) {
-          const from = dayStartMs + (nightNow.in - nightMargin) * 60000, to = dayStartMs + (1440 + nightNow.out + nightMargin) * 60000;
+          const from = dayStartMs + (nightNow.in - nightMargin) * 60000, to = dayStartMs + nightExitEnd(nightNow.out, nightMargin, schedule, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000;
           userPunches = [...userPunches, ...(nextDayPunches.get(uId) || [])].filter((p: any) => punchAt(p) >= from && punchAt(p) <= to);
         } else if (nightBefore) {
-          let cut = dayStartMs + (nightBefore.out + nightMargin) * 60000;
+          let cut = dayStartMs + (nightExitEnd(nightBefore.out, nightMargin, schedule, dayCol) - 1440) * 60000;
           const startsAt = originalShiftType !== "Repos" ? toMinutes(fixedStart) : null;
           if (startsAt !== null) cut = Math.min(cut, dayStartMs + (startsAt - 60) * 60000);
           userPunches = userPunches.filter((p: any) => punchAt(p) > cut);
