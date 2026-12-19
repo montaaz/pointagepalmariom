@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Edit, Shield, Save, Plus, Trash2, Loader2, Eye, EyeOff, Ban, UserCheck, Search, CheckCircle2, Circle, LayoutGrid, X } from "lucide-react"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -243,11 +243,32 @@ export default function ManagementPage() {
     const [editUsername, setEditUsername] = useState("")
     const [isAddMode, setIsAddMode] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
+    // Departments (teams) this account may see and work on. Manager: only these. Admin: empty = all of them.
+    const [teams, setTeams] = useState<string[]>([])
+    const [scopes, setScopes] = useState<Record<string, string[]>>({})
+    const [scope, setScope] = useState<string[]>([])
+    const pendingScope = useRef<{ username: string; list: string[] } | null>(null)
+    const loadScopes = async () => {
+        const d = await fetch("/api/admin/espace/accounts", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
+        if (!d?.ok) return
+        setTeams(d.departments || [])
+        setScopes(Object.fromEntries((d.accounts || []).map((a: any) => [String(a.username).toLowerCase(), a.departments || []])))
+    }
+    useEffect(() => { loadScopes() }, [])
+    const applyScope = async () => {
+        const p = pendingScope.current
+        pendingScope.current = null
+        if (!p) return
+        const d = await fetch("/api/admin/espace/accounts/scope", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: p.username, departments: p.list }) }).then((r) => r.json()).catch(() => null)
+        if (!d?.ok) Swal.fire({ icon: 'error', title: 'Départements non enregistrés', text: d?.message || "Le compte est enregistré, mais pas ses départements. Réessayez.", confirmButtonColor: '#1f6f54' })
+        loadScopes()
+    }
 
     const [updateAccount, { loading: isUpdating }] = useMutation(UPDATE_ACCOUNT, {
         onCompleted: (data) => {
             setIsDialogOpen(false)
             refetch()
+            applyScope()
             Swal.fire({
                 icon: 'success',
                 title: 'Compte mis à jour',
@@ -285,6 +306,7 @@ export default function ManagementPage() {
         onCompleted: (data) => {
             setIsDialogOpen(false)
             refetch()
+            applyScope()
             Swal.fire({
                 icon: 'success',
                 title: 'Compte créé',
@@ -379,6 +401,7 @@ export default function ManagementPage() {
         setEditUsername(user.username)
         setEditRole(user.role)
         setEditPassword("")
+        setScope(scopes[String(user.username).toLowerCase()] || [])
         if (user.permissions) {
             try {
                 const parsed = JSON.parse(user.permissions) || {};
@@ -409,11 +432,17 @@ export default function ManagementPage() {
         setEditUsername("")
         setEditRole("manager")
         setEditPassword("")
+        setScope([])
         setPermissions(initialPermissions)
         setIsDialogOpen(true)
     }
 
     const handleSave = () => {
+        if (editRole === "manager" && teams.length > 0 && scope.length === 0) {
+            Swal.fire({ icon: 'warning', title: 'Choisissez un département', text: "Un manager ne voit que les départements qu'on lui donne. Choisissez-en au moins un, ou « Tous ».", confirmButtonColor: '#1f6f54' })
+            return
+        }
+        pendingScope.current = { username: editUsername, list: scope.filter((d) => teams.includes(d)) }
         const variables = {
             id: selectedUser?.id,
             username: editUsername,
@@ -715,6 +744,37 @@ export default function ManagementPage() {
                                         </div>
                                     </div>
                                 </div>
+                            </section>
+
+                            {/* Departments this account may see */}
+                            <section className="bg-[#f4f8f5]/60 border border-[#b9cfc4]/30 p-4 sm:p-5 rounded-2xl">
+                                <div className="flex items-center justify-between gap-3 flex-wrap">
+                                    <div>
+                                        <h3 className="text-[10px] font-black uppercase tracking-widest text-[#1f6f54]">Départements visibles</h3>
+                                        <p className="text-xs text-[#4d665d] mt-0.5">
+                                            {editRole === "manager"
+                                                ? "Ce compte ne voit et ne gère que les employés des départements choisis."
+                                                : "Aucun choisi = tous les départements. Sinon, cet administrateur est limité à ceux choisis."}
+                                        </p>
+                                    </div>
+                                    <div className="flex gap-2">
+                                        <button type="button" onClick={() => setScope([...teams])} className="rounded-full border border-[#1f6f54]/40 bg-white px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#1f6f54]">Tous</button>
+                                        <button type="button" onClick={() => setScope([])} className="rounded-full border border-rose-200 bg-white px-3 py-1 text-[10px] font-black uppercase tracking-wider text-rose-600">Aucun</button>
+                                    </div>
+                                </div>
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                    {teams.length === 0 && <p className="text-sm text-[#4d665d]">Aucun département pour l'instant.</p>}
+                                    {teams.map((d) => {
+                                        const on = scope.includes(d)
+                                        return (
+                                            <button key={d} type="button" aria-pressed={on} onClick={() => setScope(on ? scope.filter((x) => x !== d) : [...scope, d])}
+                                                className={cn("inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-bold transition", on ? "border-[#1f6f54] bg-[#1f6f54] text-white shadow-sm" : "border-[#b9cfc4] bg-white text-[#12332a] hover:border-[#1f6f54]")}>
+                                                {on ? <CheckCircle2 className="h-4 w-4" /> : <Circle className="h-4 w-4 opacity-40" />}{d}
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                                {editRole === "manager" && teams.length > 0 && scope.length === 0 && <p className="mt-3 text-xs font-bold text-rose-600">Sans département, ce manager ne verra aucun employé.</p>}
                             </section>
 
                             {/* Search across all permissions */}

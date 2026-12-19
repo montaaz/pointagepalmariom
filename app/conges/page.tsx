@@ -204,9 +204,9 @@ export default function CongesPage() {
                     <div key={a.id} className="rounded-2xl border border-[#b9cfc4] bg-white p-5 shadow-sm">
                       <div className="mb-3 flex items-center gap-3">
                         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#12332a] font-bold uppercase text-white">{a.username[0]}</span>
-                        <div><p className="font-bold text-[#12332a]">{a.username}{a.blocked && <span className="ml-2 text-xs text-rose-600">bloqué</span>}</p><p className="text-xs text-[#4d665d]">{a.role === "admin" ? "Administrateur · accès total" : a.departments.length ? `Responsable · ${a.departments.length} équipe(s)` : "Responsable · toutes les équipes"}</p></div>
+                        <div><p className="font-bold text-[#12332a]">{a.username}{a.blocked && <span className="ml-2 text-xs text-rose-600">bloqué</span>}</p><p className="text-xs text-[#4d665d]">{a.role === "admin" && !a.departments.length ? "Administrateur · accès total" : a.departments.length ? `${a.role === "admin" ? "Administrateur" : "Responsable"} · ${a.departments.length} équipe(s)` : "Responsable · aucune équipe"}</p></div>
                       </div>
-                      {a.role !== "admin" && <div className="flex flex-wrap gap-2">{accounts.departments.map((d: string) => (
+                      {<div className="flex flex-wrap gap-2">{accounts.departments.map((d: string) => (
                         <button key={d} onClick={() => toggleTeam(a, d)} className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${a.departments.includes(d) ? "border-[#1f6f54] bg-[#1f6f54] text-white" : "border-[#b9cfc4] bg-white text-[#4d665d]"}`}>{d}</button>
                       ))}</div>}
                     </div>

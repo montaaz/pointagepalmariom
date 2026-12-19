@@ -432,9 +432,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const list = Array.isArray(body.departments) ? body.departments.map((d: any) => String(d).slice(0, 255)).slice(0, 50) : []
       const known = (await pool.query(`SELECT DISTINCT "département" AS d FROM public.users`)).rows.map((x: any) => x.d)
       if (list.some((d: string) => !known.includes(d))) return fail("Équipe inconnue.")
-      if (!Number.isInteger(Number(body.id))) return fail("Compte introuvable.", 404)
-      const r = await pool.query(`UPDATE public.logins SET departments = $2 WHERE id = $1 AND role <> 'admin' RETURNING id`, [Number(body.id), list.length ? list : null])
-      if (!r.rows.length) return fail("Compte introuvable (un administrateur voit toujours toutes les équipes).", 404)
+      // « Gestion Accès » names the account; « Comptes & équipes » gives its id. An admin account may be limited too (empty = every team).
+      const r = typeof body.username === "string" && body.username.trim()
+        ? await pool.query(`UPDATE public.logins SET departments = $2 WHERE LOWER(username) = LOWER($1) RETURNING id`, [body.username.trim(), list.length ? list : null])
+        : Number.isInteger(Number(body.id))
+          ? await pool.query(`UPDATE public.logins SET departments = $2 WHERE id = $1 RETURNING id`, [Number(body.id), list.length ? list : null])
+          : { rows: [] as any[] }
+      if (!r.rows.length) return fail("Compte introuvable.", 404)
       return json({ ok: true })
     }
 

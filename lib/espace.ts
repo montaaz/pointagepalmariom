@@ -303,8 +303,10 @@ export async function currentAdmin(): Promise<{ username: string; role: string; 
   const row = res.rows[0]
   if (!row || (row.full_name || "").toLowerCase() === "block") return null
   if (row.role !== "admin" && row.role !== "manager") return null
-  // An admin sees everyone. A manager sees only the teams given to him — none until the admin gives him one.
-  const departments = row.role === "admin" ? null : ((row.departments as string[] | null) || [])
+  // A manager sees only the teams given to him — none until the admin gives him one.
+  // An admin sees everyone, unless « Gestion Accès » limits him to some teams.
+  const given = (row.departments as string[] | null) || []
+  const departments = row.role === "admin" ? (given.length ? given : null) : given
   return { username: row.username, role: row.role, departments }
 }
 /** true when this account may see / act on an employee of that department. */
