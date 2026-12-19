@@ -2989,6 +2989,10 @@ const resolvers: any = {
         if (!clockedToday && (/^cong[ée]/i.test(leaveNote) || leaveDays.get(uId)?.has(dateSQL))) {
           state = 'Congé';
         }
+        // A line written « Repos » (by the calculation or by hand) is a rest day, not an absence.
+        else if (!clockedToday && /^repos$/i.test(leaveNote) && state === 'Absent') {
+          state = 'Repos';
+        }
         // A day corrected by hand in the « Rapport mensuel » calendar wins over the automatic status.
         const handCode = handDays.get(uId)?.[dateSQL];
         if (handCode && !clockedToday) {
