@@ -10,7 +10,7 @@ import {
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
-import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays } from "@/lib/forecast"
+import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays, getRules } from "@/lib/forecast"
 import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
 
 export const dynamic = "force-dynamic"
@@ -74,6 +74,60 @@ async function applyLeaveToPayroll(userId: number, username: string, days: strin
        VALUES ($1, $2, $3, $4, 0, $5, TRUE)
        ON CONFLICT (user_id, date) DO UPDATE SET present = EXCLUDED.present, retard = 0, remarque = EXCLUDED.remarque, updated = TRUE`,
       [userId, username, day, paid ? 1 : 0, type])
+  }
+}
+
+/**
+ * Days corrected by hand in the « Rapport mensuel » calendar are written into the pay sheet (Fiche de Paie)
+ * too, as a line corrected by hand (updated = TRUE), so both pages count the same days.
+ * Back to « Automatique »: the line is given back to the calculation of the day.
+ */
+const HAND_REMARK: Record<string, string> = { C: "Congé (rapport)", S: "Congé maladie (rapport)", R: "Repos", A: "Absent (rapport)", T: "Présent (rapport)" }
+const HAND_REMARKS = Object.values(HAND_REMARK)
+async function applyHandDays(req: NextRequest, userId: number, changes: Record<string, string | null>) {
+  const user = (await pool.query(`SELECT username FROM public.users WHERE id = $1`, [userId])).rows[0]
+  if (!user) return
+  const rules = await getRules()
+  const today = iso(new Date())
+  const resync: string[] = []
+  for (const [day, code] of Object.entries(changes)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !(await ensurePayrollTable(day))) continue
+    const table = payrollTable(day)
+    if (code && HAND_REMARK[code]) {
+      const present = code === "C" || code === "T" ? 1 : code === "S" ? (rules.sickPaid ? 1 : 0) : 0
+      const cur = (await pool.query(`SELECT clock_in, remarque FROM public."${table}" WHERE user_id = $1 AND date = $2`, [userId, day])).rows[0]
+      // « Travail » on a day with real punches keeps the day's remark (lateness…); otherwise the hand remark explains the line.
+      const remark = code === "T" && cur?.clock_in && !/absen/i.test(cur?.remarque || "") ? (cur?.remarque || null) : HAND_REMARK[code]
+      await pool.query(
+        `INSERT INTO public."${table}" (user_id, username, date, present, retard, remarque, updated)
+         VALUES ($1, $2, $3, $4, 0, $5, TRUE)
+         ON CONFLICT (user_id, date) DO UPDATE SET present = EXCLUDED.present, remarque = EXCLUDED.remarque, updated = TRUE,
+           retard = CASE WHEN $6 THEN public."${table}".retard ELSE 0 END`,
+        [userId, user.username, day, present, remark, code === "T"])
+      // The automatic absence / lateness of that day no longer applies (an « Absence » keeps its own line).
+      if (code !== "A") await pool.query(`DELETE FROM public.absents WHERE user_id = $1 AND date = $2 AND auto = TRUE`, [userId, day])
+      if (code !== "T") await pool.query(`DELETE FROM public.retards WHERE user_id = $1 AND date::date = $2 AND auto = TRUE`, [userId, day])
+      if (code === "A") await pool.query(
+        `INSERT INTO public.absents (user_id, username, date, type, reason, auto) VALUES ($1, $2, $3, 'Absence', 'Corrigé dans le rapport mensuel', TRUE)
+         ON CONFLICT (user_id, date) DO NOTHING`, [userId, user.username, day]).catch(() => { })
+    } else {
+      // Back to automatic: only a line this calendar wrote is released.
+      await pool.query(
+        `UPDATE public."${table}" SET updated = FALSE, present = 0, remarque = NULL WHERE user_id = $1 AND date = $2 AND remarque = ANY($3::text[])`,
+        [userId, day, HAND_REMARKS]).catch(() => { })
+      await pool.query(`UPDATE public."${table}" SET updated = FALSE WHERE user_id = $1 AND date = $2 AND updated = TRUE AND present = 1 AND remarque IS DISTINCT FROM 'Repos'`, [userId, day]).catch(() => { })
+      if (day <= today) resync.push(day)
+    }
+  }
+  for (const day of resync) {
+    try {
+      await fetch(`${req.nextUrl.origin}/api/graphql`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user-done": "Congés", cookie: req.headers.get("cookie") || "" },
+        body: JSON.stringify({ query: `mutation($d:String,$u:ID){syncAttendance(date:$d,userId:$u)}`, variables: { d: day, u: String(userId) } }),
+        signal: AbortSignal.timeout(20000),
+      })
+    } catch (e) { console.error("[rapport] resync", day, e) }
   }
 }
 
@@ -451,7 +505,23 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const u = await pool.query(`SELECT id, "département" AS departement FROM public.users WHERE id = $1`, [Number(body.userId) || 0])
       if (!u.rows[0] || !inScope(admin, u.rows[0].departement)) return fail("Employé introuvable.", 404)
       if (!body.days || typeof body.days !== "object") return fail("Aucun jour choisi.")
-      return json({ ok: true, manual: await saveDays(u.rows[0].id, month, body.days, admin.username) })
+      const manual = await saveDays(u.rows[0].id, month, body.days, admin.username)
+      const changes: Record<string, string | null> = {}
+      for (const [d, c] of Object.entries(body.days as Record<string, any>)) if (d.slice(0, 7) === month) changes[d] = c && "TRACS".includes(String(c)) && String(c).length === 1 ? String(c) : null
+      await applyHandDays(req, u.rows[0].id, changes)
+      return json({ ok: true, manual })
+    }
+    if (route === "forecast/days/apply-all") {
+      // One pass that writes every day already corrected by hand into the pay sheet (they were kept for the report only).
+      if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
+      const rows = (await pool.query(`SELECT user_id, days FROM public.pay_forecast_adjust WHERE days IS NOT NULL AND days <> '{}'::jsonb`).catch(() => ({ rows: [] as any[] }))).rows
+      let n = 0
+      for (const r of rows) {
+        const changes: Record<string, string | null> = {}
+        for (const [d, c] of Object.entries(r.days || {})) if (typeof c === "string" && HAND_REMARK[c]) { changes[d] = c; n++ }
+        await applyHandDays(req, Number(r.user_id), changes)
+      }
+      return json({ ok: true, employees: rows.length, days: n })
     }
     if (route === "forecast/adjust") {
       const month = String(body.month || "")
