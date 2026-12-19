@@ -302,7 +302,7 @@ function AttendanceContent() {
     } else if (statusFilter === "Retard") {
       filtered = filtered.filter((p: any) => p.state === "Retard");
     } else if (statusFilter === "Repos") {
-      filtered = filtered.filter((p: any) => p.state === "Repos");
+      filtered = filtered.filter((p: any) => p.state === "Repos" || p.state === "Congé");
     }
 
     if (selectedDept !== "all") {
@@ -327,6 +327,7 @@ function AttendanceContent() {
   const leftCount = validPersonnel.filter((p: any) => (p.state === "Présent" || p.state === "Retard") && !isOnSite(p)).length;
   const absentCount = validPersonnel.filter((p: any) => p.state === "Absent" || p.state === "Missing_Exit").length;
   const reposCount = validPersonnel.filter((p: any) => p.state === "Repos").length;
+  const congeCount = validPersonnel.filter((p: any) => p.state === "Congé").length;
   const totalCount = validPersonnel.length;
 
   // Calculate top 5 performers based on current month attendance
@@ -531,6 +532,7 @@ function AttendanceContent() {
                   <div className="min-w-0">
                     <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide opacity-70 truncate">Repos</p>
                     <p className="text-2xl sm:text-3xl font-black leading-tight">{reposCount}</p>
+                    {congeCount > 0 && <p className="whitespace-nowrap text-[11px] font-semibold text-violet-700">+ {congeCount} en congé</p>}
                   </div>
                 </div>
                 {statusFilter === "Repos" && <Filter className="h-5 w-5 text-slate-500 animate-pulse" />}
@@ -791,6 +793,8 @@ function AttendanceContent() {
                                 "px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest border shadow-sm",
                                 (person.state === "Présent" || person.state === "Retard")
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : person.state === "Congé"
+                                    ? "bg-violet-50 text-violet-700 border-violet-200"
                                   : person.state === "Repos"
                                     ? "bg-slate-50 text-slate-500 border-slate-200"
                                     : "bg-rose-50 text-rose-700 border-rose-200"
@@ -852,6 +856,8 @@ function AttendanceContent() {
                             "px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border",
                             (person.state === "Présent" || person.state === "Retard")
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : person.state === "Congé"
+                                ? "bg-violet-50 text-violet-700 border-violet-200"
                               : person.state === "Repos"
                                 ? "bg-slate-50 text-slate-500 border-slate-200"
                                 : "bg-rose-50 text-rose-700 border-rose-200"

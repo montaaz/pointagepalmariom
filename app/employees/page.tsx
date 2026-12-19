@@ -1244,7 +1244,7 @@ const WH_DAYS = [["lun", "Lundi"], ["mar", "Mardi"], ["mer", "Mercredi"], ["jeu"
  * suit la souris avec un reflet métallisé), détails à droite.
  * Téléphone : feuille du bas, badge horizontal en haut, détails en dessous. */
 const PF_ROLES: Record<string, string> = { admin: "Administrateur", manager: "Gérant", user: "Employé" }
-const PF_DAY: Record<string, string> = { "Présent": "À l'heure", "Retard": "En retard", "Absent": "Absent", "Repos": "Repos", "Non Connecté": "Pas encore pointé", "Missing_Exit": "Sortie manquante" }
+const PF_DAY: Record<string, string> = { "Présent": "À l'heure", "Retard": "En retard", "Absent": "Absent", "Repos": "Repos", "Congé": "En congé", "Non Connecté": "Pas encore pointé", "Missing_Exit": "Sortie manquante" }
 
 function EmployeeProfile({ e, seeSalary, cin, loadingCin, onClose, onEdit, onViewCin }: {
   e: any; seeSalary: boolean; cin: any; loadingCin: boolean

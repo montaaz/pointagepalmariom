@@ -460,6 +460,7 @@ const formatTime = (dateValue: any) => {
 
 // An employee whose planning gives the hours of the day (in / out) is judged on those hours,
 // whatever the old « fixe » flag says: what the Planning shows is what is counted.
+const hasTime = (v: any) => !!v && /\d{1,2}:\d{2}/.test(String(v));
 const hasOwnHours = (sch: any) => !!sch && ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'].some((c) => !!sch[`${c}_in`] && !!sch[`${c}_out`]);
 
 const formatDuration = (mins: number) => {
@@ -2946,6 +2947,13 @@ const resolvers: any = {
           } else {
             state = 'Absent';
           }
+        }
+
+        // An approved leave is written on the payroll line as present = 1 (paid) with the leave type as remark.
+        // Paid or not, the employee is NOT at work that day: show « Congé », unless he clocked in after all.
+        const leaveNote = String(userPayroll?.remarque || '').trim();
+        if (/^cong[ée]/i.test(leaveNote) && userPunches.length === 0 && !hasTime(userPayroll?.clock_in)) {
+          state = 'Congé';
         }
 
         let workedHours = null;

@@ -231,7 +231,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
       result = result.filter((emp: any) => emp.isConnected)
     } else if (filter === "sans") {
       // Show people who SHOULD be here but aren't
-      result = employeeStatus.filter((emp: any) => !emp.isConnected && emp.status !== "Repos")
+      result = employeeStatus.filter((emp: any) => !emp.isConnected && emp.status !== "Repos" && emp.status !== "Congé")
     }
 
     // Search re-expands to full list
@@ -453,6 +453,8 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                                 ? "bg-amber-50 text-amber-700 border-amber-200"
                                 : emp.status === "Missing_Exit"
                                   ? "bg-orange-50 text-orange-700 border-orange-200"
+                                  : emp.status === "Congé"
+                                    ? "bg-violet-50 text-violet-700 border-violet-200"
                                   : emp.status === "Repos"
                                     ? "bg-slate-50 text-slate-500 border-slate-200"
                                     : "bg-rose-50 text-rose-700 border-rose-200"
@@ -570,6 +572,8 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                             ? "bg-amber-50 text-amber-700 border-amber-200"
                             : emp.status === "Missing_Exit"
                               ? "bg-orange-50 text-orange-700 border-orange-200"
+                              : emp.status === "Congé"
+                                ? "bg-violet-50 text-violet-700 border-violet-200"
                               : emp.status === "Repos"
                                 ? "bg-slate-50 text-slate-500 border-slate-200"
                                 : "bg-rose-50 text-rose-700 border-rose-200"

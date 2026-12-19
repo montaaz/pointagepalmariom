@@ -250,7 +250,7 @@ function DashboardContent() {
     const resteAPayer = (theoreticalTotalSalaries + totalPrimes + totalExtras + totalDoublages) - advancesTotal - totalPenaltiesAndAbsences;
 
     const totalEmployees = validPersonnel.length;
-    const expectedToday = validPersonnel.filter((p: any) => p.state !== "Repos");
+    const expectedToday = validPersonnel.filter((p: any) => p.state !== "Repos" && p.state !== "Congé");
     const presentCount = expectedToday.filter((p: any) => p.state === "Présent" || p.state === "Retard").length;
     const retardsCount = expectedToday.filter((p: any) => p.state === "Retard").length;
 
