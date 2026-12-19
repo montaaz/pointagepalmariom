@@ -463,11 +463,22 @@ const formatTime = (dateValue: any) => {
 // A night post may end late (overtime, the replacement came late): its morning exit is accepted up to
 // NIGHT_EXIT_GRACE minutes after the planned end, but never later than 1 hour before the next planned start.
 const NIGHT_EXIT_GRACE = 6 * 60;
+// A night worker often comes well before the planned start (18:40 for 19:30): the entry is accepted up to
+// NIGHT_ENTRY_EARLY minutes before it. The morning exit of the night before never reaches that far.
+const NIGHT_ENTRY_EARLY = 4 * 60;
+const nightEntryFrom = (start: number, margin: number) => start - Math.max(margin, NIGHT_ENTRY_EARLY);
+// A night post with one punch only: it is the exit (entry not punched) when it is nearer to the planned end than to the start.
+const nightLoneExit = (punchMs: number, dayMs: number, post: { in: number; out: number }) =>
+  punchMs > dayMs + ((post.in + 1440 + post.out) / 2) * 60000;
 const nightExitEnd = (out: number, margin: number, sch: any, nextCol: string) => {
   let end = 1440 + out + Math.max(margin, NIGHT_EXIT_GRACE);
   const shift = String(sch?.[nextCol] || '').trim().toLowerCase();
   const m = /^(\d{1,2}):(\d{2})/.exec(String(sch?.[`${nextCol}_in`] || sch?.fixed_in || ''));
-  if (shift && shift !== 'repos' && m) end = Math.min(end, 1440 + Number(m[1]) * 60 + Number(m[2]) - 60);
+  if (shift && shift !== 'repos' && m) {
+    const start = Number(m[1]) * 60 + Number(m[2]);
+    // next post is a night one too: its early entries start NIGHT_ENTRY_EARLY before it
+    end = Math.min(end, 1440 + (start >= 12 * 60 ? nightEntryFrom(start, margin) - 1 : start - 60));
+  }
   return Math.max(end, 1440 + out + margin);
 };
 const hasTime = (v: any) => !!v && /\d{1,2}:\d{2}/.test(String(v));
@@ -1258,7 +1269,7 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
     const nightBefore = nightNow ? null : lastNight(user, scheduleOfUser);
     const punchMs = (p: any) => parseMachineDate(p.device_time).getTime();
     if (nightNow) {
-      const from = dayBase + (nightNow.in - NIGHT_MARGIN) * 60000;
+      const from = dayBase + nightEntryFrom(nightNow.in, NIGHT_MARGIN) * 60000;
       const to = dayBase + nightExitEnd(nightNow.out, NIGHT_MARGIN, scheduleOfUser, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000;
       userPunches = [...userPunches, ...(nextPunchesByUser.get(userIdNum) || [])].filter((p: any) => punchMs(p) >= from && punchMs(p) <= to);
     } else if (nightBefore) {
@@ -1492,7 +1503,7 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
           const firstD = parseMachineDate(firstP.device_time);
           const shiftStartTime = new Date(`${dateSQL}T${s_fixed_in}:00.000+01:00`);
           // Night post with a single punch hours after the start: it is the exit, the entry was not punched.
-          const entryMissing = !!nightNow && userPunches.length === 1 && firstD.getTime() > shiftStartTime.getTime() + NIGHT_MARGIN * 60000;
+          const entryMissing = !!nightNow && userPunches.length === 1 && nightLoneExit(firstD.getTime(), dayBase, nightNow);
 
           if (entryMissing) {
             reason = "Pointage d'entrée manquant";
@@ -2816,7 +2827,7 @@ const resolvers: any = {
         const nightBefore = dayHours && !nightNow ? nightOn(schedule, prevCol) : null;
         const punchAt = (p: any) => parseMachineDate(p.device_time).getTime();
         if (nightNow) {
-          const from = dayStartMs + (nightNow.in - nightMargin) * 60000, to = dayStartMs + nightExitEnd(nightNow.out, nightMargin, schedule, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000;
+          const from = dayStartMs + nightEntryFrom(nightNow.in, nightMargin) * 60000, to = dayStartMs + nightExitEnd(nightNow.out, nightMargin, schedule, dayCols[(dayOfWeekIndex + 1) % 7]) * 60000;
           userPunches = [...userPunches, ...(nextDayPunches.get(uId) || [])].filter((p: any) => punchAt(p) >= from && punchAt(p) <= to);
         } else if (nightBefore) {
           let cut = dayStartMs + (nightExitEnd(nightBefore.out, nightMargin, schedule, dayCol) - 1440) * 60000;
@@ -2890,7 +2901,7 @@ const resolvers: any = {
             ? new Date(`${dateSQL}T${fixedStart}:00.000+01:00`)
             : new Date(`${dateSQL}T${String(startHour).padStart(2, "0")}:00:00.000+01:00`);
           const firstD = parseMachineDate(userPunches[0].device_time);
-          const loneExit = !!nightNow && userPunches.length === 1 && firstD.getTime() > shiftStartTime.getTime() + nightMargin * 60000;
+          const loneExit = !!nightNow && userPunches.length === 1 && nightLoneExit(firstD.getTime(), dayStartMs, nightNow);
           if (firstD > shiftStartTime && !loneExit) {
             const diffMins = Math.floor((firstD.getTime() - shiftStartTime.getTime()) / 60000);
             if (diffMins > 0 && !(rules.tolerance.on && diffMins <= rules.tolerance.minutes)) {
