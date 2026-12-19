@@ -2665,7 +2665,8 @@ const resolvers: any = {
         const k = stored.get(r.date);
         if (!k || isCoupure) continue;
         const a = mins(k.clock_in), b = mins(k.clock_out);
-        if (a === null) { if (!(Number(k.present) > 0)) { r.clockIn = null; r.clockOut = null; r.hours = 0; } continue; }
+        // No entry on the computed day: the raw punch seen here belongs to another day (exit of the night before).
+        if (a === null) { r.clockIn = null; r.clockOut = null; r.hours = 0; r.shift = null; continue; }
         r.clockIn = String(k.clock_in).slice(0, 5);
         r.clockOut = b === null ? null : String(k.clock_out).slice(0, 5);
         if (b !== null) {
@@ -3058,7 +3059,7 @@ const resolvers: any = {
           state = 'Congé';
         }
         // A line written « Repos » (by the calculation or by hand) is a rest day, not an absence.
-        else if (!clockedToday && /^repos$/i.test(leaveNote) && state === 'Absent') {
+        else if (!clockedToday && /^repos$/i.test(leaveNote)) {
           state = 'Repos';
         }
         // A day corrected by hand in the « Rapport mensuel » calendar wins over the automatic status.

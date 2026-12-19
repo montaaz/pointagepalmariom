@@ -342,6 +342,9 @@ export default function UserFichePage() {
         const autoRetardText = r.retard > 0 ? formatDuration(r.retard) : ""
         const isAutoRemark = note === "" || note === autoRetardText
         if (!isAutoRemark) return note
+        // A day that has not happened yet (or is still running) is not an absence.
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Tunis" }).format(new Date())
+        if (String(r.date).slice(0, 10) >= today) return ""
         return r.present === 0 ? "ABSENT" : ""
     }
 
