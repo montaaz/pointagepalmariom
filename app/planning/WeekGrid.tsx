@@ -349,7 +349,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
     if (!d.ok) { setMsg({ ok: false, text: d.message || "Enregistrement impossible." }); return false }
     // Only the leave marks are refreshed: cells edited and not saved yet are kept.
     if (fresh) { const by = new Map(fresh.rows.map((r) => [r.userId, r.leave])); setPlan((p) => (p ? { ...p, rows: p.rows.map((r) => ({ ...r, leave: by.get(r.userId) || {} })) } : p)) }
-    if (code) setMsg({ ok: true, text: `${cells.length} jour${cells.length > 1 ? "s" : ""} en ${code === "S" ? "congé maladie" : "congé"} : enregistré, et reporté dans la fiche de paie et le rapport mensuel.` })
+    if (code) setMsg({ ok: true, text: `${cells.length} jour${cells.length > 1 ? "s" : ""} en ${code === "S" ? "congé maladie" : "congé"} : enregistré, et reporté dans la fiche de présence et le rapport mensuel.` })
     return true
   }, [plan]) // eslint-disable-line react-hooks/exhaustive-deps
   const selected = useCallback(() => {
@@ -564,8 +564,8 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
             <button className="pg-set nuit" disabled={!count} onClick={() => { fill("nuit"); focusGrid() }} title={label("nuit") || undefined}><Moon />Nuit<kbd>N</kbd></button>
             <button className="pg-set repos" disabled={!count} onClick={() => { fill(REPOS); focusGrid() }}><Coffee />Repos<kbd>R</kbd></button>
             <button className="pg-set other" disabled={!count} onClick={openCustom}><Clock />Horaires<kbd>H</kbd></button>
-            <button className="pg-set conge" disabled={!count || busy} onClick={async () => { await fillLeave("C"); focusGrid() }} title="Mettre en congé : enregistré tout de suite, reporté dans la fiche de paie"><Palmtree />Congé<kbd>C</kbd></button>
-            <button className="pg-set mal" disabled={!count || busy} onClick={async () => { await fillLeave("S"); focusGrid() }} title="Mettre en congé maladie : enregistré tout de suite, reporté dans la fiche de paie"><HeartPulse />Maladie<kbd>M</kbd></button>
+            <button className="pg-set conge" disabled={!count || busy} onClick={async () => { await fillLeave("C"); focusGrid() }} title="Mettre en congé : enregistré tout de suite, reporté dans la fiche de présence"><Palmtree />Congé<kbd>C</kbd></button>
+            <button className="pg-set mal" disabled={!count || busy} onClick={async () => { await fillLeave("S"); focusGrid() }} title="Mettre en congé maladie : enregistré tout de suite, reporté dans la fiche de présence"><HeartPulse />Maladie<kbd>M</kbd></button>
             <button className="pg-set repos" disabled={!history.length} onClick={() => { undo(); focusGrid() }} title="Annuler la dernière modification (Ctrl+Z)" aria-label="Annuler la dernière modification"><Undo2 /></button>
             <span className="pg-sp" />
             {dirty > 0

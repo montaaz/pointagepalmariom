@@ -248,7 +248,7 @@ export default function UserFichePage() {
             Swal.fire({
                 icon: "warning",
                 title: "Fiche verrouillée",
-                text: "Cette fiche de paie est verrouillée. Il faut contacter l'admin.",
+                text: "Cette fiche de présence est verrouillée. Il faut contacter l'admin.",
                 confirmButtonColor: "#1f6f54",
                 confirmButtonText: "OK",
                 allowOutsideClick: false,
@@ -730,10 +730,10 @@ export default function UserFichePage() {
                             <div>
                                 <p className="pa-eyebrow">Paie</p>
                                 <h1 className="font-[family-name:var(--font-heading)] text-xl sm:text-3xl font-bold text-[#1f6f54] flex flex-wrap items-center gap-2 sm:gap-3">
-                                    Fiche de Paie — {user.username}
+                                    Fiche de Présence — {user.username}
                                     {stats.isPaid && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200 uppercase font-black tracking-widest">Payé</span>}
                                 </h1>
-                                <p className="text-[#4d665d]">Détails du salaire et présences</p>
+                                <p className="text-[#4d665d]">Détails des présences</p>
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 sm:gap-3">

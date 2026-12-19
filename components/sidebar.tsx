@@ -75,7 +75,7 @@ export function Sidebar() {
     { name: "Congés & Accès", href: "/conges", icon: Palmtree, roles: ["admin", "manager"], permKey: "conges" },
     { name: "Rapport mensuel", href: "/rapport", icon: ClipboardList, roles: ["admin", "manager"], permKey: "rapport" },
     { name: "Paie", href: "/payroll", icon: DollarSign, roles: ["admin", "manager"], permKey: "payroll", section: "Paie" },
-    { name: "Fiche de Paie", href: "/payroll/fiche", icon: FileText, roles: ["admin", "manager"], permKey: "fiche_payroll" },
+    { name: "Fiche de Présence", href: "/payroll/fiche", icon: FileText, roles: ["admin", "manager"], permKey: "fiche_payroll" },
     { name: "Reclamations", href: "/notebook", icon: BookOpen, roles: ["admin", "manager"], permKey: "notebook" },
     { name: "Chiffres de Paie", href: "/finance", icon: BarChart3, roles: ["admin", "manager"], permKey: "finance" },
     { name: "Avances", href: "/advances", icon: BarChart3, roles: ["admin", "manager", "user"], permKey: "advances" },

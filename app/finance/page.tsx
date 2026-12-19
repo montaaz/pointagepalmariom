@@ -149,7 +149,7 @@ export default function FinancePage() {
             totalInfractions += infractions
             totalBaseSalary += (user.base_salary || 0)
 
-            // Check if there's a manual net salary override (set via Fiche de Paie)
+            // Check if there's a manual net salary override (set via Fiche de Présence)
             const manualNetOverride = userRecords.find((r: any) => (r.salaire_net || 0) > 0)?.salaire_net
 
             // Net for this user - use override if exists, otherwise calculate

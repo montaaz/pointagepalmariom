@@ -205,7 +205,7 @@ const calculateUserStats = (user: any, userRecords: any[], userSchedule: any, mo
 
   const deductions = totalInfractions + totalAdvances;
 
-  // Check if there's a manual net salary override (set via Fiche de Paie)
+  // Check if there's a manual net salary override (set via Fiche de Présence)
   const manualNetOverride = userRecords.find((r: any) => (r.salaire_net || 0) > 0)?.salaire_net;
 
   // USER LOGIC: Net Salary does NOT include primes/extras/doublages because they are paid immediately
@@ -2316,7 +2316,7 @@ export default function PayrollPage() {
               <XCircle className="h-5 w-5 text-red-600" /> Supprimer cet élément ?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[#4d665d] text-base">
-              Cette action est irréversible. Le montant sera retiré de la fiche de paie de l'employé.
+              Cette action est irréversible. Le montant sera retiré de la fiche de présence de l'employé.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="mt-4 gap-2">

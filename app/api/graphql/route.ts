@@ -4003,7 +4003,7 @@ const resolvers: any = {
       }
 
       const payrollUrl = dateSQL ? `/payroll/fiche/${user_id}?month=${dateSQL.substring(0, 7).replace('-', '_')}` : `/payroll/fiche/${user_id}`;
-      await createNotification('system', "Mise à jour Fiche de Paie", `La fiche de paie de ${username} pour le ${dateSQL} a été mise à jour par un manageur.`, user_id, null, payrollUrl);
+      await createNotification('system', "Mise à jour Fiche de Présence", `La fiche de présence de ${username} pour le ${dateSQL} a été mise à jour par un manageur.`, user_id, null, payrollUrl);
 
       // 5. Sync back to master tables based on input (persists the manual overrides)
 
@@ -4556,8 +4556,8 @@ const resolvers: any = {
         const username = userRes.rows[0]?.username || 'Employé';
         await createNotification(
           'system',
-          block ? "Fiche de paie verrouillée" : "Fiche de paie déverrouillée",
-          `La fiche de paie de ${username} pour ${month.replace('_', '/')} a été ${block ? 'bloquée' : 'débloquée'} pour les managers par un administrateur.`,
+          block ? "Fiche de présence verrouillée" : "Fiche de présence déverrouillée",
+          `La fiche de présence de ${username} pour ${month.replace('_', '/')} a été ${block ? 'bloquée' : 'débloquée'} pour les managers par un administrateur.`,
           userId,
           context.userDone
         );

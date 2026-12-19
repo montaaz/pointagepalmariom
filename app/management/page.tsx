@@ -150,7 +150,7 @@ const PERMISSION_GROUPS: PermGroup[] = [
             { category: "sidebar", key: "employees", label: "Employés", desc: "Annuaire du personnel" },
             { category: "sidebar", key: "calendar", label: "Calendrier", desc: "Planning et congés" },
             { category: "sidebar", key: "payroll", label: "Paie", desc: "Tableau de paie principal" },
-            { category: "sidebar", key: "fiche_payroll", label: "Fiche de paie", desc: "Fiches individuelles" },
+            { category: "sidebar", key: "fiche_payroll", label: "Fiche de présence", desc: "Fiches individuelles" },
             { category: "sidebar", key: "notebook", label: "Réclamations", desc: "Cahier de réclamations" },
             { category: "sidebar", key: "finance", label: "Chiffres de paie", desc: "Statistiques financières" },
             { category: "sidebar", key: "advances", label: "Avances", desc: "Gestion des acomptes" },

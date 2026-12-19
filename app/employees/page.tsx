@@ -1187,7 +1187,7 @@ function EmployeesContent() {
             </p>
             <ul className="list-disc pl-5 mt-1 text-sm text-[#4d665d] space-y-1">
               <li>Les données personnelles et photos</li>
-              <li>L'historique des fiches de paie et avances</li>
+              <li>L'historique des fiches de présence et avances</li>
               <li>Les données de présence, retards et absences</li>
               <li>Les plannings et horaires</li>
             </ul>

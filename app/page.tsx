@@ -180,7 +180,7 @@ function DashboardContent() {
     }
   });
 
-  // Admin-only: aggregate Fiche de Paie audit logs for the current month
+  // Admin-only: aggregate Fiche de Présence audit logs for the current month
   const sessionRole = String(getCurrentUser()?.role || "").toLowerCase();
   const { data: payrollLogsData, refetch: refetchPayrollLogs } = useQuery(GET_PAYROLL_LOGS, {
     variables: { month: payrollMonth },
@@ -539,13 +539,13 @@ function DashboardContent() {
           </div>
         </main>
 
-        {/* Admin-only: Journal des Fiches de Paie modal */}
+        {/* Admin-only: Journal des Fiches de Présence modal */}
         {currentUser.role === "admin" && (
           <Dialog open={logsModalOpen} onOpenChange={setLogsModalOpen}>
             <DialogContent className="bg-white sm:max-w-[560px] w-[95vw] rounded-[2rem] p-0 overflow-hidden border-none shadow-2xl max-h-[85vh] flex flex-col">
               <div className="bg-gradient-to-r from-[#1f6f54] to-[#a67c2e] p-6 text-white shrink-0">
                 <DialogTitle className="text-xl font-black uppercase tracking-tight flex items-center gap-3">
-                  <History className="h-6 w-6" /> Journal des Fiches de Paie
+                  <History className="h-6 w-6" /> Journal des Fiches de Présence
                 </DialogTitle>
                 <DialogDescription className="text-white/80 font-bold text-[11px] uppercase tracking-[0.15em] mt-1">
                   {payrollLogs.length} action(s) · {format(logicalNow, 'MMMM yyyy', { locale: fr })}

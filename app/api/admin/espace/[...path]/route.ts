@@ -78,7 +78,7 @@ async function applyLeaveToPayroll(userId: number, username: string, days: strin
 }
 
 /**
- * Days corrected by hand in the « Rapport mensuel » calendar are written into the pay sheet (Fiche de Paie)
+ * Days corrected by hand in the « Rapport mensuel » calendar are written into the pay sheet (Fiche de Présence)
  * too, as a line corrected by hand (updated = TRUE), so both pages count the same days.
  * Back to « Automatique »: the line is given back to the calculation of the day.
  */

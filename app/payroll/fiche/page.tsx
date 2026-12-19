@@ -134,7 +134,7 @@ export default function FicheDePaiePage() {
                         <div>
                             <p className="pa-eyebrow">Paie</p>
                             <h1 className="font-[family-name:var(--font-heading)] text-3xl sm:text-4xl lg:text-5xl font-bold text-[#1f6f54]">
-                                Fiches de Paie
+                                Fiches de Présence
                             </h1>
                             <p className="mt-2 text-base sm:text-lg lg:text-xl text-[#4d665d]">
                                 Sélectionnez un employé pour voir sa fiche détaillée

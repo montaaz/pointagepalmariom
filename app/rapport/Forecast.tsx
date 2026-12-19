@@ -255,7 +255,7 @@ export default function Forecast({ month }: { month: string }) {
         })}
         {rows.length === 0 && <div className="pv-none">Aucun employé.</div>}
       </div>
-      <p className="pv-foot">Le montant suit le pointage jusqu'à aujourd'hui, puis le planning. Primes, extras et doublages ne sont pas inclus. C'est une prévision, pas une fiche de paie.</p>
+      <p className="pv-foot">Le montant suit le pointage jusqu'à aujourd'hui, puis le planning. Primes, extras et doublages ne sont pas inclus. C'est une prévision, pas une fiche de présence.</p>
 
       {showRules && rules && (
         <div className="pv-modal" onClick={() => !busy && setShowRules(false)}>
