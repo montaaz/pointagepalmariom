@@ -2681,6 +2681,39 @@ const resolvers: any = {
       const monthRetardsMap = new Map<number, number>();
       monthRetardsRes.rows.forEach((r: any) => monthRetardsMap.set(Number(r.user_id), parseInt(r.count)));
 
+      // Days excused for the whole team: approved leave, and days set by hand in the « Rapport mensuel »
+      // calendar (C congé, S maladie, R repos, T travail, A absence). The daily status follows them too.
+      const monthStart = `${dateSQL.substring(0, 7)}-01`;
+      const handDays = new Map<number, Record<string, string>>();
+      const leaveDays = new Map<number, Set<string>>();
+      try {
+        if ((await pool.query(`SELECT to_regclass('public.pay_forecast_adjust') AS t`)).rows[0]?.t) {
+          const h = await pool.query(`SELECT user_id, days FROM public.pay_forecast_adjust WHERE month = $1 AND days IS NOT NULL AND days <> '{}'::jsonb`, [dateSQL.substring(0, 7)]);
+          h.rows.forEach((r: any) => handDays.set(Number(r.user_id), r.days || {}));
+        }
+        if ((await pool.query(`SELECT to_regclass('public.leave_requests') AS t`)).rows[0]?.t) {
+          const l = await pool.query(
+            `SELECT user_id, to_char(g::date, 'YYYY-MM-DD') AS d FROM public.leave_requests,
+                    generate_series(GREATEST(start_date::date, $1::date), LEAST(end_date::date, $2::date), interval '1 day') g
+              WHERE status = 'Approuvé' AND start_date::date <= $2::date AND end_date::date >= $1::date`, [monthStart, dateSQL]);
+          l.rows.forEach((r: any) => { const u = Number(r.user_id); if (!leaveDays.has(u)) leaveDays.set(u, new Set()); leaveDays.get(u)!.add(r.d); });
+        }
+        // An absence recorded on such a day is not an absence: take it out of the month's count.
+        const excused = new Set<number>([...handDays.keys(), ...leaveDays.keys()]);
+        if (excused.size) {
+          const ab = await pool.query(
+            `SELECT user_id, to_char(date, 'YYYY-MM-DD') AS d FROM public.absents WHERE user_id = ANY($1::int[]) AND date >= $2 AND date < ($3::date + 1)`,
+            [[...excused], monthStart, dateSQL]);
+          ab.rows.forEach((r: any) => {
+            const u = Number(r.user_id), code = handDays.get(u)?.[r.d];
+            if ((code && code !== 'A') || (!code && leaveDays.get(u)?.has(r.d))) {
+              const n = monthAbsentsMap.get(u) || 0;
+              if (n > 0) monthAbsentsMap.set(u, n - 1);
+            }
+          });
+        }
+      } catch (e) { console.error('[personnelStatus] excused days', e); }
+
       const punchesByUser = new Map<number, any[]>();
       allPunches.forEach((p: any) => {
         const uid = Number(p.user_id);
@@ -2952,8 +2985,17 @@ const resolvers: any = {
         // An approved leave is written on the payroll line as present = 1 (paid) with the leave type as remark.
         // Paid or not, the employee is NOT at work that day: show « Congé », unless he clocked in after all.
         const leaveNote = String(userPayroll?.remarque || '').trim();
-        if (/^cong[ée]/i.test(leaveNote) && userPunches.length === 0 && !hasTime(userPayroll?.clock_in)) {
+        const clockedToday = userPunches.length > 0 || hasTime(userPayroll?.clock_in);
+        if (!clockedToday && (/^cong[ée]/i.test(leaveNote) || leaveDays.get(uId)?.has(dateSQL))) {
           state = 'Congé';
+        }
+        // A day corrected by hand in the « Rapport mensuel » calendar wins over the automatic status.
+        const handCode = handDays.get(uId)?.[dateSQL];
+        if (handCode && !clockedToday) {
+          if (handCode === 'C' || handCode === 'S') state = 'Congé';
+          else if (handCode === 'R') state = 'Repos';
+          else if (handCode === 'T') state = 'Présent';
+          else if (handCode === 'A') state = 'Absent';
         }
 
         let workedHours = null;
