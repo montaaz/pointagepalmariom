@@ -792,6 +792,43 @@ const ensureStaticIndexes = async () => {
   return staticIndexesPromise;
 };
 
+// Early-morning punches (00:00–04:00) are usually the end of the previous night. But an employee whose
+// shift starts early (06:00 for example) and who comes in at 03:00 is ARRIVING for the same day.
+// A punch of that window belongs to its own day when that day's planned start is at most 4 hours later
+// and the evening before was not a night shift (then the punch is the end of that night, as before).
+let earlySchedCache: { at: number; map: Map<number, any> } | null = null;
+const earlySchedules = async () => {
+  if (earlySchedCache && Date.now() - earlySchedCache.at < 60000) return earlySchedCache.map;
+  const map = new Map<number, any>();
+  try { (await pool.query('SELECT * FROM public.user_schedules')).rows.forEach((r: any) => map.set(Number(r.user_id), r)); } catch { /* no planning yet */ }
+  earlySchedCache = { at: Date.now(), map };
+  return map;
+};
+const EARLY_COLS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
+const hm = (v: any) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const plannedStart = (sch: any, col: string) => {
+  const shift = String(sch?.[col] || '').trim().toLowerCase();
+  if (!sch || !shift || shift === 'repos') return null;
+  const own = hm(sch[`${col}_in`]) ?? hm(sch.fixed_in);
+  if (own !== null) return own;
+  return shift === 'matin' ? 7 * 60 : shift === 'soir' ? 16 * 60 : null;
+};
+const isNightShift = (sch: any, col: string) => {
+  const shift = String(sch?.[col] || '').trim().toLowerCase();
+  if (!sch || !shift || shift === 'repos') return false;
+  if (shift === 'nuit') return true;
+  const a = hm(sch[`${col}_in`]) ?? hm(sch.fixed_in), b = hm(sch[`${col}_out`]) ?? hm(sch.fixed_out);
+  return a !== null && b !== null && a >= 12 * 60 && b <= a;
+};
+/** day: 'YYYY-MM-DD' of the punch, minutes: its time of day (< 240). */
+const isEarlyArrival = (sch: any, day: string, minutes: number) => {
+  const [y, m, d] = day.split('-').map(Number);
+  const dow = new Date(y, m - 1, d, 12).getDay();
+  const start = plannedStart(sch, EARLY_COLS[dow]);
+  if (start === null || start >= 12 * 60 || start < minutes || start - minutes > 4 * 60) return false;
+  return !isNightShift(sch, EARLY_COLS[(dow + 6) % 7]);
+};
+
 const fetchDayPunches = async (logicalDate: Date, userId: string | null = null) => {
   // Construct table names
   const y1 = logicalDate.getFullYear();
@@ -807,8 +844,10 @@ const fetchDayPunches = async (logicalDate: Date, userId: string | null = null) 
   const table2 = `${y2}_${m2}_${d2}`;
 
   // Time boundaries - Strict 24h window starting at 04:00 AM
-  const startStr = `${y1}-${m1}-${d1} 04:00:00`;
+  // From midnight: the 00:00–04:00 punches of this day are kept only when they are an early arrival (see isEarlyArrival).
+  const startStr = `${y1}-${m1}-${d1} 00:00:00`;
   const endStr = `${y2}-${m2}-${d2} 04:00:00`;
+  const day1 = `${y1}-${m1}-${d1}`, day2 = `${y2}-${m2}-${d2}`;
 
   let punches: any[] = [];
 
@@ -819,7 +858,7 @@ const fetchDayPunches = async (logicalDate: Date, userId: string | null = null) 
       try { await ensureTableIndexes(table1); } catch (e) { console.error(`Index creation failed for ${table1}`, e); }
 
       try {
-        let q1 = `SELECT device_time, user_id FROM public."${table1}" WHERE device_time >= $1 AND device_time < $2`;
+        let q1 = `SELECT device_time, user_id, to_char(device_time, 'YYYY-MM-DD') AS pday, (EXTRACT(HOUR FROM device_time) * 60 + EXTRACT(MINUTE FROM device_time))::int AS pmin FROM public."${table1}" WHERE device_time >= $1 AND device_time < $2`;
         const params1 = [startStr, endStr];
         if (userId) {
           q1 += ` AND user_id = $3`;
@@ -840,7 +879,7 @@ const fetchDayPunches = async (logicalDate: Date, userId: string | null = null) 
       try { await ensureTableIndexes(table2); } catch (e) { /* ignore */ }
 
       try {
-        let q2 = `SELECT device_time, user_id FROM public."${table2}" WHERE device_time >= $1 AND device_time < $2`;
+        let q2 = `SELECT device_time, user_id, to_char(device_time, 'YYYY-MM-DD') AS pday, (EXTRACT(HOUR FROM device_time) * 60 + EXTRACT(MINUTE FROM device_time))::int AS pmin FROM public."${table2}" WHERE device_time >= $1 AND device_time < $2`;
         const params2 = [startStr, endStr];
         if (userId) {
           q2 += ` AND user_id = $3`;
@@ -858,7 +897,15 @@ const fetchDayPunches = async (logicalDate: Date, userId: string | null = null) 
     })()
   ]);
 
-  const allRows = [...res1.rows, ...res2.rows];
+  const sched = await earlySchedules();
+  const allRows = [...res1.rows, ...res2.rows].filter((p: any) => {
+    const mins = Number(p.pmin);
+    if (!(mins < 240)) return true;
+    const early = isEarlyArrival(sched.get(Number(p.user_id)), p.pday, mins);
+    if (p.pday === day1) return early;   // this morning before 04:00: only an early arrival is ours
+    if (p.pday === day2) return !early;  // next morning before 04:00: ours unless it is the next day's arrival
+    return true;
+  });
 
   // Deduplicate punches: if same user punches within 5 minutes, keep only the first one
   const cleaned: any[] = [];
