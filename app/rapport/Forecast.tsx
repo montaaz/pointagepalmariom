@@ -10,7 +10,7 @@ import { NiceDate } from "@/components/ui/nice-picker"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { useForecast } from "@/lib/use-forecast"
-import { AlertTriangle, Briefcase, CalendarClock, Check, ChevronDown, Coffee, HeartPulse, Loader2, Palmtree, Pencil, RotateCcw, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react"
+import { AlertTriangle, Briefcase, CalendarClock, CalendarPlus, Check, ChevronDown, Coffee, HeartPulse, Loader2, Palmtree, Pencil, RotateCcw, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react"
 
 const dtRaw = (n: number) => `${Number(n || 0).toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} DT`
 const fr = (d: string) => d.split("-").reverse().join("/")
@@ -37,6 +37,18 @@ export default function Forecast({ month }: { month: string }) {
     if (!sel.length) return
     const n = sel.length
     if (await post("forecast/days", { userId: r.id, month, days: Object.fromEntries(sel.map((d) => [d, code])) }, code ? `${pl(n, "jour corrigé", "jours corrigés")} pour ${r.name}.` : `${pl(n, "jour remis", "jours remis")} en automatique pour ${r.name}.`)) { setSel([]); setAnchor(null) }
+  }
+  /** « + Solde congé »: each chosen day adds one day to the employee's leave balance; chosen again, it is taken back. */
+  const allCredited = (r: any) => sel.length > 0 && sel.every((d) => (r.credits || []).includes(d))
+  const creditDays = async (r: any) => {
+    if (!sel.length) return
+    const off = allCredited(r), dates = off ? sel : sel.filter((d) => !(r.credits || []).includes(d))
+    if (await post("forecast/credit", { userId: r.id, dates, on: !off }, off ? `${pl(dates.length, "jour retiré", "jours retirés")} du solde congé de ${r.name}.` : `${pl(dates.length, "jour ajouté", "jours ajoutés")} au solde congé de ${r.name}.`)) { setSel([]); setAnchor(null) }
+  }
+  const [soldeEdit, setSoldeEdit] = useState<{ id: number; v: string } | null>(null)
+  const saveSolde = async (r: any) => {
+    if (!soldeEdit) return
+    if (await post("forecast/solde", { userId: r.id, days: soldeEdit.v }, `Solde congé de ${r.name} mis à jour.`)) setSoldeEdit(null)
   }
   const pickMany = (dates: string[]) => { if (!dates.length) return; setSel(dates.every((d) => sel.includes(d)) ? sel.filter((d) => !dates.includes(d)) : Array.from(new Set([...sel, ...dates]))) }
   const dayIcon = (d: any) => (("TP".includes(d.code) ? <Briefcase size={14} /> : d.code === "E" ? <CalendarClock size={14} /> : "Rr".includes(d.code) ? <Coffee size={14} /> : d.code === "A" ? <X size={14} /> : d.code === "S" ? <HeartPulse size={14} /> : "CN".includes(d.code) ? <Palmtree size={14} /> : null))
@@ -177,7 +189,7 @@ export default function Forecast({ month }: { month: string }) {
                           <Fragment key={wi}>
                             {w.map((d: any, i: number) => d ? (
                               <button key={d.date} type="button" disabled={busy} title={d.label || ""} className={`d ${dayClass(d)}${sel.includes(d.date) ? " sel" : ""}${d.date === data.today ? " now" : ""}`} onClick={(e) => pickDay(r, d.date, e.shiftKey)}>
-                                <span><b>{dnum(d.date)}</b>{dayIcon(d)}</span><i>{d.code === "-" ? "" : dayWord(d)}</i>{d.manual && <u title="Corrigé à la main" />}{sel.includes(d.date) && <em><Check size={12} strokeWidth={3.5} /></em>}
+                                <span><b>{dnum(d.date)}</b>{dayIcon(d)}</span><i>{d.code === "-" ? "" : dayWord(d)}</i>{d.manual && <u title="Corrigé à la main" />}{(r.credits || []).includes(d.date) && <q title="Ce jour ajoute 1 jour au solde congé">+1</q>}{sel.includes(d.date) && <em><Check size={12} strokeWidth={3.5} /></em>}
                               </button>
                             ) : <span key={`e${i}`} className="d none" />)}
                             <button type="button" className={`wk${paid ? "" : " zero"}`} onClick={() => pickMany(list.map((d: any) => d.date))} title="Choisir toute la semaine"><b>{paid}</b><i>{paid > 1 ? "jours payés" : "jour payé"}</i></button>
@@ -193,6 +205,7 @@ export default function Forecast({ month }: { month: string }) {
                         <button type="button" disabled={!sel.length || busy} className="a" onClick={() => setDays(r, "A")}><X size={15} />Absence</button>
                         <button type="button" disabled={!sel.length || busy} className="c" onClick={() => setDays(r, "C")}><Palmtree size={15} />Congé</button>
                         <button type="button" disabled={!sel.length || busy} className="s" onClick={() => setDays(r, "S")}><HeartPulse size={15} />Maladie</button>
+                        <button type="button" disabled={!sel.length || busy} className="k" onClick={() => creditDays(r)} title="Chaque jour choisi ajoute 1 jour au solde congé de l'employé. Le jour lui-même ne change pas.">{allCredited(r) ? <><X size={15} />Retirer du solde</> : <><CalendarPlus size={15} />+ Solde congé</>}</button>
                         <button type="button" disabled={!sel.length || busy} className="auto" onClick={() => setDays(r, null)} title="Revenir au pointage et au planning"><RotateCcw size={15} />Automatique</button>
                         {sel.length > 0 && <button type="button" className="clear" onClick={() => setSel([])} aria-label="Ne plus rien choisir"><X size={15} /></button>}
                       </div>
@@ -214,6 +227,18 @@ export default function Forecast({ month }: { month: string }) {
                       {r.sick > 0 && <li><i className="s" />Maladie<b>{r.sick}</b></li>}
                       <li><i className="a" />Absences<b>{r.absent}</b></li>
                     </ul>
+                    <div className="pv-solde">
+                      <span><Palmtree size={14} />Solde congé</span>
+                      {soldeEdit?.id === r.id ? (
+                        <form onSubmit={(e) => { e.preventDefault(); saveSolde(r) }}>
+                          <input autoFocus inputMode="decimal" value={soldeEdit!.v} onChange={(e) => setSoldeEdit({ id: r.id, v: e.target.value })} aria-label="Solde congé en jours" />
+                          <button type="submit" disabled={busy}>OK</button><button type="button" onClick={() => setSoldeEdit(null)} aria-label="Annuler"><X size={13} /></button>
+                        </form>
+                      ) : (
+                        <div><b>{r.solde == null ? "—" : `${String(r.solde).replace(".", ",")} j`}</b><button type="button" onClick={() => setSoldeEdit({ id: r.id, v: r.solde == null ? "" : String(r.solde).replace(".", ",") })}>Modifier</button></div>
+                      )}
+                      {(r.credits || []).length > 0 && <p>{pl(r.credits.length, "jour ajouté", "jours ajoutés")} ce mois (repère +1)</p>}
+                    </div>
                     {r.salary > 0 ? (
                       <div className="pv-pay">
                         <span>À verser à la fin du mois</span><b>{dt(r.net)}</b>
@@ -492,6 +517,16 @@ const CSS = `
 .pv-apply button.c{background:linear-gradient(150deg,#a78bfa,#6d28d9)}
 .pv-apply button.s{background:linear-gradient(150deg,#60a5fa,#1d4ed8)}
 .pv-apply button.auto{background:#fff;border:1.5px solid #d9b25a;color:#7a5200}
+.pv-apply button.k{background:linear-gradient(150deg,#fb923c,#c2410c);color:#fff}
+.pv-grid button.d q{position:absolute;top:50%;left:auto;right:6px;bottom:auto;transform:translateY(-50%);padding:1px 5px;border-radius:8px;background:#ea580c;color:#fff;font-size:10px;font-weight:900;line-height:1.3;quotes:none;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+.pv-grid button.d q::before,.pv-grid button.d q::after{content:none}
+.pv-solde{margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(251,146,60,.14);border:1px solid rgba(251,146,60,.55)}
+.pv-solde>span{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fdba74}
+.pv-solde>div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}.pv-solde b{font-size:22px;color:#fff}
+.pv-solde button{height:28px;padding:0 12px;border:0;border-radius:99px;background:#ea580c;color:#fff;font-size:12px;font-weight:800;cursor:pointer}
+.pv-solde form{display:flex;align-items:center;gap:6px;margin-top:6px}.pv-solde input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid #fdba74;border-radius:10px;background:#fff;color:#12332a;font-size:14px;font-weight:700}
+.pv-solde form button[type=button]{padding:0 8px;background:rgba(255,255,255,.18)}
+.pv-solde p{margin:6px 0 0;font-size:11.5px;color:#fed7aa}
 .pv-apply button.clear{background:transparent;color:#6b8279;padding:0 8px}
 .pv-card{position:relative;overflow:hidden;align-self:start;border-radius:22px;padding:24px 22px 20px;background:linear-gradient(160deg,#052a1c 0%,#0a4a32 55%,#0f7a50 100%);color:#eafff4;box-shadow:0 26px 44px -24px rgba(5,42,28,.9),inset 0 1px 0 rgba(255,255,255,.12)}
 .pv-card:after{content:"";position:absolute;right:-70px;top:-70px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(233,200,119,.3),transparent 65%);pointer-events:none}
@@ -511,7 +546,7 @@ const CSS = `
 .pv-pay>b{display:block;font-size:27px;font-weight:800;margin:4px 0 6px;background:linear-gradient(180deg,#fff7dc,#e9c877);-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
 .pv-pay p{margin:6px 0 0;font-size:12.5px;line-height:1.5;color:#cdeedd}.pv-pay p.s{color:#8fd4b3;margin-top:2px}
 .pv-fine{margin:12px 2px 0;font-size:11.5px;line-height:1.45;color:#8fd4b3}
-@media (max-width:1240px){.pv-detail{grid-template-columns:minmax(0,1fr)}.pv-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 24px;align-items:center}.pv-ring{margin:0;grid-row:span 2}.pv-pay,.pv-fine{grid-column:1/-1}}
+@media (max-width:1240px){.pv-detail{grid-template-columns:minmax(0,1fr)}.pv-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 24px;align-items:center}.pv-ring{margin:0;grid-row:span 2}.pv-pay,.pv-fine,.pv-solde{grid-column:1/-1}}
 @media (max-width:640px){
   .pv-detail{padding:14px;gap:16px}
   .pv-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}

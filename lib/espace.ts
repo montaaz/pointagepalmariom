@@ -90,6 +90,10 @@ export const ensureEspaceTables = () => {
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS conge_jours INTEGER;
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS solde_conge NUMERIC(7,2);
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS solde_conge_at DATE;
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS solde_conge_ts TIMESTAMPTZ;
+      CREATE TABLE IF NOT EXISTS public.solde_credits (
+        user_id INTEGER NOT NULL, date DATE NOT NULL, created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, date));
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate TEXT;
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate_name VARCHAR(160);
       ALTER TABLE public.logins ADD COLUMN IF NOT EXISTS departments TEXT[];
@@ -470,18 +474,47 @@ export async function soldeBalance(userId: number) {
   const taken = Number(res.rows.find((r: any) => r.status === "Approuvé")?.d || 0)
   const pending = Number(res.rows.find((r: any) => r.status === "En attente")?.d || 0)
   const base = Number(u.solde_conge)
-  const entitlement = Math.round((base + closedMonths * perMonth) * 100) / 100
+  // Days the admin added to the balance from the monthly report (a worked rest day, a holiday...), since the balance was last set.
+  const credits = Number((await pool.query(
+    `SELECT COUNT(*) AS n FROM public.solde_credits c JOIN public.users u ON u.id = c.user_id
+      WHERE c.user_id = $1 AND c.created_at >= COALESCE(u.solde_conge_ts, u.solde_conge_at::timestamptz)`, [userId])).rows[0]?.n || 0)
+  const entitlement = Math.round((base + closedMonths * perMonth + credits) * 100) / 100
   return {
     year: now.getFullYear(), entitlement, taken, pending, remaining: Math.round((entitlement - taken) * 100) / 100,
-    solde: true, base, since: ymd(at), perMonth, closedMonths,
+    solde: true, base, since: ymd(at), perMonth, closedMonths, credits,
   }
+}
+
+/** Adds (or takes back) days to the « solde congé » of one employee: one day of balance per date. */
+export async function setCredits(userId: number, dates: string[], on: boolean, by: string) {
+  await ensureEspaceTables()
+  const list = dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 62)
+  if (!list.length) return 0
+  if (!on) return (await pool.query(`DELETE FROM public.solde_credits WHERE user_id = $1 AND date = ANY($2::date[])`, [userId, list])).rowCount || 0
+  // No balance yet: it starts at 0 today, so the added days have something to be added to.
+  await pool.query(`UPDATE public.users SET solde_conge = 0, solde_conge_at = CURRENT_DATE, solde_conge_ts = NOW() WHERE id = $1 AND solde_conge IS NULL`, [userId])
+  return (await pool.query(
+    `INSERT INTO public.solde_credits (user_id, date, created_by) SELECT $1, d::date, $3 FROM unnest($2::text[]) d ON CONFLICT DO NOTHING`, [userId, list, by])).rowCount || 0
+}
+
+/** For the monthly report: the days of that month added to each balance, and what each balance is now. */
+export async function monthSoldes(month: string, userIds: number[]) {
+  await ensureEspaceTables()
+  const c = await pool.query(
+    `SELECT user_id, to_char(date, 'YYYY-MM-DD') AS d FROM public.solde_credits WHERE to_char(date, 'YYYY-MM') = $1 ORDER BY date`, [month])
+  const credits = new Map<number, string[]>()
+  for (const r of c.rows) credits.set(Number(r.user_id), [...(credits.get(Number(r.user_id)) || []), r.d])
+  const soldes = new Map<number, number>()
+  const set = (await pool.query(`SELECT id FROM public.users WHERE solde_conge IS NOT NULL AND id = ANY($1::int[])`, [userIds])).rows
+  await Promise.all(set.map(async (u: any) => { const b = await soldeBalance(Number(u.id)); if (b) soldes.set(Number(u.id), b.remaining) }))
+  return { credits, soldes }
 }
 
 /** Sets (or clears, with null) the « solde congé » of employees, counted from today. */
 export async function setSolde(userIds: number[], days: number | null) {
   await ensureEspaceTables()
   await pool.query(
-    `UPDATE public.users SET solde_conge = $2, solde_conge_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE CURRENT_DATE END
+    `UPDATE public.users SET solde_conge = $2, solde_conge_ts = NOW(), solde_conge_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE CURRENT_DATE END
       WHERE id = ANY($1::int[])`, [userIds, days])
 }
 

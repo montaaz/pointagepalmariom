@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentAdmin, openAdminSession, closeAdminSession, sameOrigin,
   hashPassword, tempPassword, faceSignatureMany, faceProbe, FaceError, iso, parseDay, workingDays, leaveBalance, leaveEntitlement,
-  DEFAULT_LEAVE_DAYS_KEY, MONTHLY_LEAVE_KEY, monthlyLeave, setSolde, validSolde, inScope, monthView, verifyLogin, clientAddress,
+  DEFAULT_LEAVE_DAYS_KEY, MONTHLY_LEAVE_KEY, monthlyLeave, setSolde, setCredits, monthSoldes, validSolde, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
@@ -183,7 +183,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     if (route === "forecast") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return fail("Mois invalide.")
-      const live: any = await liveForecast(m, admin.departments)
+      const live: any = { ...(await liveForecast(m, admin.departments)) }
       // Salaries are for the admin and for the managers allowed to see them (« Voir les salaires »).
       let seeMoney = admin.role === "admin"
       if (!seeMoney) {
@@ -194,6 +194,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
         const off = (k: string) => perms?.sidebar?.[k] === false
         seeMoney = perms?.employees?.view_salary === true || !(off("payroll") && off("fiche_payroll") && off("finance"))
       }
+      // « Solde congé »: the days of the month added to each balance, and the balance today.
+      const sc = await monthSoldes(m, (live.rows || []).map((r: any) => Number(r.id)))
+      live.rows = (live.rows || []).map((r: any) => ({ ...r, credits: sc.credits.get(Number(r.id)) || [], solde: sc.soldes.has(Number(r.id)) ? sc.soldes.get(Number(r.id)) : null }))
       if (seeMoney) return json({ ok: true, admin, ...live })
       const MONEY = ["dayValue", "net", "gross", "earned", "loss", "advances", "infractions", "adjust", "lateCut"]
       const rows = (live.rows || []).map((r: any) => {
@@ -531,6 +534,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
         await applyHandDays(req, u.rows[0].id, days)
         n += Object.keys(days).length
       }
+      return json({ ok: true, days: n })
+    }
+    if (route === "forecast/credit" || route === "forecast/solde") {
+      const u = await pool.query(`SELECT id, "département" AS departement FROM public.users WHERE id = $1`, [Number(body.userId) || 0])
+      if (!u.rows[0] || !inScope(admin, u.rows[0].departement)) return fail("Employé introuvable.", 404)
+      if (route === "forecast/solde") {
+        const days = validSolde(body.days)
+        if (days === undefined || days === null) return fail("Solde invalide (entre -365 et 365 jours).")
+        // The balance typed is what the employee has NOW: the days added before are already inside it.
+        await setSolde([u.rows[0].id], days)
+        return json({ ok: true })
+      }
+      if (!Array.isArray(body.dates) || !body.dates.length) return fail("Aucun jour choisi.")
+      const n = await setCredits(u.rows[0].id, body.dates.map(String), body.on !== false, admin.username)
       return json({ ok: true, days: n })
     }
     if (route === "forecast/days/apply-all") {
