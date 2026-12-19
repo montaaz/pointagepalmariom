@@ -574,7 +574,23 @@ function AttendanceContent() {
                 />
               </div>
               <div className="flex items-center gap-2 w-full md:w-auto">
-                <Filter className="h-5 w-5 text-[#1f6f54] shrink-0" />
+                {(() => {
+                  const active = selectedDept !== "all" || statusFilter !== "all" || !!searchTerm.trim();
+                  const n = filteredPersonnel.length;
+                  return active ? (
+                    <span
+                      className="relative inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-[#1f6f54]/30 bg-[#e6f3ec] px-3 text-[#1f6f54] animate-in fade-in zoom-in-95 duration-200"
+                      title={`${n} employé${n > 1 ? "s" : ""} affiché${n > 1 ? "s" : ""} avec ce filtre`}
+                      aria-live="polite"
+                    >
+                      <Filter className="h-4 w-4" />
+                      <b className="text-base font-black leading-none tabular-nums">{n}</b>
+                      <span className="hidden text-xs font-semibold sm:inline">employé{n > 1 ? "s" : ""}</span>
+                    </span>
+                  ) : (
+                    <Filter className="h-5 w-5 text-[#1f6f54] shrink-0" />
+                  );
+                })()}
                 <NiceSelect
                   className="h-12 px-4 rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] text-[#12332a] text-sm focus:ring-2 focus:ring-[#1f6f54]/20 outline-none w-full"
                   value={selectedDept}
@@ -586,10 +602,10 @@ function AttendanceContent() {
                   ))}
                 </NiceSelect>
               </div>
-              {statusFilter !== "all" && (
+              {(statusFilter !== "all" || selectedDept !== "all" || !!searchTerm.trim()) && (
                 <Button
                   variant="ghost"
-                  onClick={() => setStatusFilter("all")}
+                  onClick={() => { setStatusFilter("all"); setSelectedDept("all"); setSearchTerm(""); }}
                   className="text-rose-600 hover:bg-rose-50 gap-2 font-bold"
                 >
                   <XCircle className="h-4 w-4" /> Réinitialiser
