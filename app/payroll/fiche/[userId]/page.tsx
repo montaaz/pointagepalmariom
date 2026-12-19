@@ -743,38 +743,10 @@ export default function UserFichePage() {
                                 </SelectTrigger>
                                 <SelectContent>{months.map(m => (<SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>))}</SelectContent>
                             </Select>
-                            <div className={cn(
-                                "flex items-center gap-2 bg-[#f4f8f5] border border-[#b9cfc4] rounded-md px-3 py-1",
-                                stats.isPaid && "opacity-60"
-                            )}>
-                                <Label htmlFor="nbmonth" className="text-xs font-semibold text-[#1f6f54]">Diviseur :</Label>
-                                <Input
-                                    id="nbmonth"
-                                    type="number"
-                                    value={nbMonth}
-                                    onChange={(e) => setNbMonth(parseInt(e.target.value) || 0)}
-                                    disabled={stats.isPaid}
-                                    title={stats.isPaid ? "Fiche verrouillée : le diviseur ne peut pas être modifié" : undefined}
-                                    className="w-12 h-8 border-none bg-transparent p-0 text-center font-bold text-[#1f6f54] disabled:cursor-not-allowed"
-                                />
-                            </div>
                             <Button onClick={handleSync} disabled={syncing || stats.isPaid} className="bg-[#1f6f54] text-white">
                                 <RefreshCw className={cn("h-5 w-5 mr-2", syncing && "animate-spin")} /> {stats.isPaid ? "Verrouillé" : "Sync"}
                             </Button>
 
-                            <Button
-                                onClick={stats.isPaid ? handleUnpay : handlePay}
-                                disabled={paying || unpaying}
-                                className={cn(
-                                    "font-bold transition-all flex items-center gap-2 px-6",
-                                    stats.isPaid
-                                        ? "bg-red-50 text-red-600 border-2 border-red-200 hover:bg-red-100"
-                                        : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-md"
-                                )}
-                            >
-                                {stats.isPaid ? <RotateCcw className="h-5 w-5" /> : <Wallet className="h-5 w-5" />}
-                                {stats.isPaid ? "Annuler le paiement" : "Payer"}
-                            </Button>
 
                             {/* Admin-only: block managers from this fiche. Only when Verrouillé (payé). */}
                             {isAdmin && stats.isPaid && (
@@ -818,8 +790,6 @@ export default function UserFichePage() {
                                     <p><strong>Nom:</strong> {user.username.split(' ').slice(1).join(' ') || user.username}</p>
                                     <p><strong>Prénom:</strong> {user.username.split(' ')[0]}</p>
                                     <p><strong>Poste:</strong> {user.departement}</p>
-                                    <p><strong>Salaire Base par mois :</strong> {user.base_salary} DT</p>
-                                    <p><strong>Salaire Base par jour :</strong> {stats.dayValue.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</p>
                                 </div>
                                 <div className="p-3 sm:p-4 print:p-2 space-y-1">
                                     <p><strong>Tél:</strong> {user.phone || "-"}</p>
@@ -940,87 +910,16 @@ export default function UserFichePage() {
                                                 <span className="block text-[8px] font-bold uppercase text-[#1f6f54]/60 print:hidden">Infract.</span>
                                                 {stats.totalInfractions > 0 ? stats.totalInfractions.toLocaleString('fr-FR', { minimumFractionDigits: 1 }) : ""}
                                             </td>
-                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-[#1f6f54]">Salaire (Présence) : {stats.calculatedSalary.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT</td>
+                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-[#1f6f54]"></td>
                                         </tr>
                                     </tfoot>
                                 </table>
                             </div>
 
-                            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 summary-section print:grid-cols-2 print:text-[8pt]">
-                                <div className="space-y-2">
-                                    <div className="p-2 border border-dashed border-[#1f6f54]/30 rounded-lg space-y-0.5">
-                                        <h4 className="text-[9px] font-black uppercase text-[#1f6f54]">Gains Hors Salaire (Espèces)</h4>
-                                        <div className="flex justify-between text-xs print:text-[8.5px] font-bold text-purple-700"><span>Total Primes</span><span>{stats.totalPrimes.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</span></div>
-                                        <div className="flex justify-between text-xs print:text-[8.5px] font-bold text-emerald-700"><span>Total Extras</span><span>{stats.totalExtras.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</span></div>
-                                        <div className="flex justify-between text-xs print:text-[8.5px] font-black text-blue-700"><span>Total Doublages (Espèces)</span><span>{stats.totalDoublages.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</span></div>
-                                    </div>
-                                </div>
-
-                                <div className="space-y-4">
-                                    <table className="w-full border-collapse border border-[#12332a]">
-                                        <thead><tr className="bg-[#f4f8f5]"><th colSpan={2} className="border border-[#12332a] p-1 uppercase text-center text-red-700 font-black">Déductions & Avances</th></tr></thead>
-                                        <tbody>
-                                            <tr><td className="border border-[#12332a] p-1.5 print:p-0.5 font-bold">Avances (Acomptes)</td><td className="border border-[#12332a] p-1.5 print:p-0.5 text-right font-black text-red-600">-{stats.totalAdvances.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</td></tr>
-                                            <tr>
-                                                <td className="border border-[#12332a] p-1.5 print:p-0.5 font-bold">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <span>Infractions</span>
-                                                        {stats.totalAutoInfractions > 0 && !stats.isPaid && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setInfractionsRemoved(prev => !prev)}
-                                                                title="Retire uniquement les infractions automatiques liées aux retards"
-                                                                className={cn(
-                                                                    "print:hidden text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border transition-all",
-                                                                    infractionsRemoved
-                                                                        ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
-                                                                        : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100"
-                                                                )}
-                                                            >
-                                                                {infractionsRemoved ? "Valider retards" : "Supprimer retards"}
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                    {infractionsRemoved && stats.totalAutoInfractions > 0 && (
-                                                        <span className="block text-[9px] font-medium text-emerald-700 normal-case print:hidden">
-                                                            Infractions retards ignorées · manuelles conservées
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="border border-[#12332a] p-1.5 print:p-0.5 text-right font-black text-red-600">
-                                                    {infractionsRemoved && stats.totalAutoInfractions > 0 ? (
-                                                        <span className="flex flex-col items-end leading-tight">
-                                                            <span className="text-gray-400 line-through text-[10px]">-{stats.rawInfractions.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</span>
-                                                            <span>-{stats.totalInfractions.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</span>
-                                                        </span>
-                                                    ) : (
-                                                        <>-{stats.totalInfractions.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} DT</>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                            <tr className={cn(
-                                                "text-white",
-                                                stats.isPaid ? "bg-emerald-600" : "bg-[#1f6f54]"
-                                            )}>
-                                                <td className="border border-[#12332a] p-2 print:p-1 text-sm font-black uppercase">
-                                                    <div className="flex items-center gap-2">
-                                                        {stats.isPaid ? "Payé" : "Net à Payer"}
-                                                        {!stats.isPaid && <Edit2 className="h-3 w-3 cursor-pointer hover:text-white/80 print:hidden" onClick={() => { setManualNetValue(stats.netSalary.toString()); setIsOverrideDialogOpen(true); }} />}
-                                                    </div>
-                                                </td>
-                                                <td className="border border-[#12332a] p-2 print:p-1 text-lg print:text-base text-right font-black">
-                                                    {stats.netSalary.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} DT
-                                                </td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-
                                     <div className="mt-10 flex justify-between px-6 print:mt-6 print:px-2">
                                         <div className="text-center font-bold underline text-xs print:text-[9.5px]">Signature Employeur</div>
                                         <div className="text-center font-bold underline text-xs print:text-[9.5px]">Signature Employé</div>
                                     </div>
-                                </div>
-                            </div>
                         </div>
                     </Card>
                 </div>
