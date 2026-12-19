@@ -10,10 +10,10 @@
 import { askConfirm } from "@/components/nice-dialogs"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Sun, Moon, Coffee, Clock, Undo2, Search, Download, Loader2, Save, X, Keyboard, CheckCircle2, ChevronDown, Plus, Users, AlertTriangle, Copy, Lock, Palmtree } from "lucide-react"
+import { ChevronLeft, ChevronRight, Sun, Moon, Coffee, Clock, Undo2, Search, Download, Loader2, Save, X, Keyboard, CheckCircle2, ChevronDown, Plus, Users, AlertTriangle, Copy, Lock, Palmtree, HeartPulse } from "lucide-react"
 
 type Day = { shift: string; in: string | null; out: string | null }
-type Leave = { type: string; from: string; to: string; pending: boolean }
+type Leave = { type: string; from: string; to: string; pending: boolean; hand?: boolean }
 type Row = { userId: number; name: string; department: string; days: Record<string, Day>; planned: boolean; leave?: Record<string, Leave> }
 type Preset = { in: string; out: string } | null
 type Plan = { week: string; current: string; last: string; rows: Row[]; presets: { jour: Preset; nuit: Preset } }
@@ -95,7 +95,7 @@ const CSS = `
 .pg-set{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 11px;border:1px solid transparent;border-radius:10px;font-size:12.5px;font-weight:800;cursor:pointer;transition:transform .1s,filter .15s,opacity .15s}
 .pg-set:hover:not(:disabled){filter:brightness(.95)}.pg-set:active:not(:disabled){transform:scale(.96)}.pg-set:disabled{opacity:.45;cursor:not-allowed}
 .pg-set svg{width:14px;height:14px}.pg-set kbd{padding:0 5px;border-radius:5px;background:rgba(255,255,255,.55);font:inherit;font-size:10.5px}
-.pg-set.jour{background:#ffe28a;color:#5a4100}.pg-set.nuit{background:#2b3384;color:#fff}.pg-set.nuit kbd{background:rgba(255,255,255,.2)}.pg-set.repos{background:#fff;border-color:#c9dad1;color:#43564e}.pg-set.repos kbd,.pg-set.other kbd{background:#eef3f0}.pg-set.other{background:#fff;border-color:#c9dad1;color:#14573f}
+.pg-set.jour{background:#ffe28a;color:#5a4100}.pg-set.nuit{background:#2b3384;color:#fff}.pg-set.nuit kbd{background:rgba(255,255,255,.2)}.pg-set.repos{background:#fff;border-color:#c9dad1;color:#43564e}.pg-set.repos kbd,.pg-set.other kbd{background:#eef3f0}.pg-set.other{background:#fff;border-color:#c9dad1;color:#14573f}.pg-set.conge{background:#7c3aed;color:#fff}.pg-set.mal{background:#2563eb;color:#fff}.pg-set.conge kbd,.pg-set.mal kbd{background:rgba(255,255,255,.22)}
 .pg-sp{flex:1}
 .pg-dirty{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;color:#a8401c}
 .pg-dirty::before{content:"";width:9px;height:9px;border-radius:50%;background:#e2572b}
@@ -139,6 +139,8 @@ const CSS = `
 .pg-cell:hover .pg-v.jour{background:#ffe085}.pg-cell:hover .pg-v.nuit{background:#232a70}.pg-cell:hover .pg-v.repos{background:#e9eeeb}
 .pg-v.conge{background:repeating-linear-gradient(135deg,#d9f1ef,#d9f1ef 6px,#c8e9e6 6px,#c8e9e6 12px);color:#0f5f5a;cursor:not-allowed}.pg-v.conge b{display:inline-flex;align-items:center;gap:4px}.pg-v.conge b svg{width:11px;height:11px}.pg-v.conge small{color:#2f7f79}
 .pg-cell.clash .pg-v.conge{box-shadow:inset 0 0 0 2px #e2572b}
+.pg-v.conge.hand{background:#ede4ff;color:#5b21b6;cursor:pointer}.pg-v.conge.hand small{color:#7c3aed}.pg-v.conge.hand.mal{background:#dbeafe;color:#1d4ed8}.pg-v.conge.hand.mal small{color:#2563eb}
+.pg-seg2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.pg-seg2 button{display:flex;align-items:center;justify-content:center;gap:5px;height:38px;border:1px solid #d9ccf7;border-radius:11px;background:#f6f1ff;color:#5b21b6;font-size:12.5px;font-weight:800;cursor:pointer}.pg-seg2 button.mal{border-color:#bfd6fb;background:#eff5ff;color:#1d4ed8}.pg-seg2 button svg{width:14px;height:14px}
 .pg-cell.ask::before{content:"?";position:absolute;top:5px;left:5px;z-index:1;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#f0a81c;color:#fff;font-size:10px;font-weight:900}
 .pg-table thead th p .c{background:#d9f1ef;color:#0f5f5a}
 .pg-leave{display:flex;align-items:center;gap:12px;margin:0 18px 14px;padding:12px 14px;border:1px solid #a9dcd7;border-radius:16px;background:#eefaf8}
@@ -314,10 +316,11 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   const shownTeam = team || (teams.length === 1 ? teams[0] : "")
   const label = (kind: "jour" | "nuit", t = shownTeam) => { const p = t ? hours[`${t}|${kind}`] : null; return p ? `${p.in} – ${p.out}` : "" }
 
-  const write = useCallback((cells: [Row, string, Day][]) => {
+  const write = useCallback((cells: [Row, string, Day][], freed?: Set<string>) => {
     // Validated leave: the person cannot be planned on those days. The other cells are still written.
-    const refused = cells.filter(([r, k, v]) => offOn(r, k) && isWork(v))
-    cells = cells.filter(([r, k, v]) => !(offOn(r, k) && isWork(v)))
+    const locked = (r: Row, k: string) => !!offOn(r, k) && !freed?.has(`${r.userId}:${k}`)
+    const refused = cells.filter(([r, k, v]) => locked(r, k) && isWork(v))
+    cells = cells.filter(([r, k, v]) => !(locked(r, k) && isWork(v)))
     if (refused.length) {
       const who = [...new Map(refused.map(([r, k]) => [r.userId, `${r.name} (${leaveLabel(offOn(r, k)!)})`])).values()]
       setMsg({ ok: false, text: `En congé validé, impossible de planifier : ${who.slice(0, 4).join(" ; ")}${who.length > 4 ? ` et ${who.length - 4} autre(s)` : ""}. ${refused.length} case${refused.length > 1 ? "s" : ""} laissée${refused.length > 1 ? "s" : ""} en congé${cells.length ? ", le reste est modifié" : ""}.` })
@@ -334,12 +337,42 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   }, [edits])
   const range = sel ? { ra: Math.min(sel.r0, sel.r1), rb: Math.max(sel.r0, sel.r1), ca: Math.min(sel.c0, sel.c1), cb: Math.max(sel.c0, sel.c1) } : null
   const count = range ? (range.rb - range.ra + 1) * (range.cb - range.ca + 1) : 0
-  const fill = useCallback((v: Day | "jour" | "nuit") => {
+  /** Puts days on leave (C), sick leave (S) or takes that mark away (null). Saved at once: it also goes to the pay sheet and the monthly report. */
+  const markLeave = useCallback(async (code: "C" | "S" | null, cells: [Row, string][]) => {
+    if (!plan || !cells.length) return false
+    const days = cells.map(([r, k]) => ({ userId: r.userId, date: addDays(plan.week, DAYS.findIndex(([d]) => d === k)), code }))
+    setBusy(true)
+    const res = await fetch("/api/admin/espace/planning/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ days }) })
+    const d = await res.json().catch(() => ({ ok: false, message: "Erreur du serveur." }))
+    const fresh = d.ok ? await fetchWeek(plan.week) : null
+    setBusy(false)
+    if (!d.ok) { setMsg({ ok: false, text: d.message || "Enregistrement impossible." }); return false }
+    // Only the leave marks are refreshed: cells edited and not saved yet are kept.
+    if (fresh) { const by = new Map(fresh.rows.map((r) => [r.userId, r.leave])); setPlan((p) => (p ? { ...p, rows: p.rows.map((r) => ({ ...r, leave: by.get(r.userId) || {} })) } : p)) }
+    if (code) setMsg({ ok: true, text: `${cells.length} jour${cells.length > 1 ? "s" : ""} en ${code === "S" ? "congé maladie" : "congé"} : enregistré, et reporté dans la fiche de paie et le rapport mensuel.` })
+    return true
+  }, [plan]) // eslint-disable-line react-hooks/exhaustive-deps
+  const selected = useCallback(() => {
+    const cells: [Row, string][] = []
+    if (range) for (let r = range.ra; r <= range.rb; r++) for (let c = range.ca; c <= range.cb; c++) if (rows[r]) cells.push([rows[r], DAYS[c][0]])
+    return cells
+  }, [range, rows])
+  const fillLeave = useCallback(async (code: "C" | "S") => {
+    // A day already covered by a validated leave request stays as it is.
+    const cells = selected().filter(([r, k]) => { const off = offOn(r, k); return !off || (off.hand && (code === "S") !== /maladie/i.test(off.type)) })
+    if (!cells.length) return setMsg({ ok: false, text: "Ces jours sont déjà en congé." })
+    if (cells.length > 1 && !(await askConfirm(`Mettre ${cells.length} jours en ${code === "S" ? "congé maladie" : "congé"} ? C'est enregistré tout de suite.`))) return
+    await markLeave(code, cells)
+  }, [selected, markLeave])
+  const fill = useCallback(async (v: Day | "jour" | "nuit") => {
     if (!range) return
     const cells: [Row, string, Day][] = []
     for (let r = range.ra; r <= range.rb; r++) for (let c = range.ca; c <= range.cb; c++) if (rows[r]) cells.push([rows[r], DAYS[c][0], typeof v === "string" ? preset(v, rows[r]) : v])
-    write(cells)
-  }, [range, rows, write, preset])
+    // A leave put by hand is taken away when the day is planned again.
+    const hand = cells.filter(([r, k]) => offOn(r, k)?.hand).map(([r, k]) => [r, k] as [Row, string])
+    if (hand.length && !(await markLeave(null, hand))) return
+    write(cells, new Set(hand.map(([r, k]) => `${r.userId}:${k}`)))
+  }, [range, rows, write, preset, markLeave])
   const undo = useCallback(() => { if (!history.length) return; setEdits(history[history.length - 1]); setHistory(history.slice(0, -1)) }, [history])
   const focusGrid = () => box.current?.focus({ preventScroll: true })
   const pick = (next: { r0: number; c0: number; r1: number; c1: number }) => { setSel(next); focusGrid() }
@@ -413,6 +446,8 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
     if (k === "n") return fill("nuit")
     if (k === "r" || k === "delete" || k === "backspace") { e.preventDefault(); return fill(REPOS) }
     if (k === "enter" || k === "h") { e.preventDefault(); return openCustom() }
+    if (k === "c") return void fillLeave("C")
+    if (k === "m") return void fillLeave("S")
   }
 
   const go = async (week: string) => { if (week !== plan?.week && (!dirty || await askConfirm("Des cases modifiées ne sont pas enregistrées. Changer de semaine quand même ?"))) load(week) }
@@ -452,6 +487,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   const toggle = (g: Group) => { setOpen({ ...open, [g.key]: !isOpen(g) }); setSel(null) }
   const Value = ({ v, off }: { v?: Day; off?: Leave | null }) => {
     const kd = kindOf(v)
+    if (off?.hand) return <div className={`pg-v conge hand${/maladie/i.test(off.type) ? " mal" : ""}`}><b>{/maladie/i.test(off.type) ? <><HeartPulse />Maladie</> : <><Palmtree />Congé</>}</b><small>posé à la main</small></div>
     if (off) return <div className="pg-v conge"><b><Lock />Congé</b><small>{/maladie/i.test(off.type) ? "maladie" : /sans solde/i.test(off.type) ? "sans solde" : "validé"}</small></div>
     if (kd === "vide") return <div className="pg-v vide"><Plus /></div>
     if (kd === "repos") return <div className="pg-v repos"><b>Repos</b></div>
@@ -528,6 +564,8 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
             <button className="pg-set nuit" disabled={!count} onClick={() => { fill("nuit"); focusGrid() }} title={label("nuit") || undefined}><Moon />Nuit<kbd>N</kbd></button>
             <button className="pg-set repos" disabled={!count} onClick={() => { fill(REPOS); focusGrid() }}><Coffee />Repos<kbd>R</kbd></button>
             <button className="pg-set other" disabled={!count} onClick={openCustom}><Clock />Horaires<kbd>H</kbd></button>
+            <button className="pg-set conge" disabled={!count || busy} onClick={async () => { await fillLeave("C"); focusGrid() }} title="Mettre en congé : enregistré tout de suite, reporté dans la fiche de paie"><Palmtree />Congé<kbd>C</kbd></button>
+            <button className="pg-set mal" disabled={!count || busy} onClick={async () => { await fillLeave("S"); focusGrid() }} title="Mettre en congé maladie : enregistré tout de suite, reporté dans la fiche de paie"><HeartPulse />Maladie<kbd>M</kbd></button>
             <button className="pg-set repos" disabled={!history.length} onClick={() => { undo(); focusGrid() }} title="Annuler la dernière modification (Ctrl+Z)" aria-label="Annuler la dernière modification"><Undo2 /></button>
             <span className="pg-sp" />
             {dirty > 0
@@ -572,7 +610,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
                                 onMouseDown={(e) => { if (e.button) return; drag.current = true; setSel(e.shiftKey && sel ? { ...sel, r1: ri, c1: c } : { r0: ri, c0: c, r1: ri, c1: c }); focusGrid() }}
                                 onMouseEnter={() => { if (drag.current && sel) setSel({ ...sel, r1: ri, c1: c }) }}
                                 onDoubleClick={openCustom}
-                                title={off ? `${r.name} est en congé validé (${leaveLabel(off)}) : il ne peut pas travailler ce jour-là.${isWork(v) ? ` Il était prévu ${text(v)} : à remplacer.` : ""}` : ask ? `Demande de congé en attente (${leaveLabel(ask)}) : à traiter dans « Congés & Accès ».` : edits[`${r.userId}:${k}`] ? `Avant : ${text(r.days[k])}` : undefined}>
+                                title={off?.hand ? `${off.type} posé à la main. Choisissez Jour, Nuit ou Repos pour le retirer.` : off ? `${r.name} est en congé validé (${leaveLabel(off)}) : il ne peut pas travailler ce jour-là.${isWork(v) ? ` Il était prévu ${text(v)} : à remplacer.` : ""}` : ask ? `Demande de congé en attente (${leaveLabel(ask)}) : à traiter dans « Congés & Accès ».` : edits[`${r.userId}:${k}`] ? `Avant : ${text(r.days[k])}` : undefined}>
                                 <Value v={v} off={off} />
                               </td>
                             )
@@ -589,7 +627,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
           <div className="pg-help">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}><Keyboard style={{ width: 14, height: 14 }} /><b>Comme dans Excel</b></span>
             <span>Cliquez-glissez ou <kbd>Maj</kbd> + flèches · un jour ou un nom sélectionne la colonne ou la ligne</span>
-            <span><kbd>J</kbd> jour · <kbd>N</kbd> nuit · <kbd>R</kbd> repos · <kbd>H</kbd> horaires</span>
+            <span><kbd>J</kbd> jour · <kbd>N</kbd> nuit · <kbd>R</kbd> repos · <kbd>H</kbd> horaires · <kbd>C</kbd> congé · <kbd>M</kbd> maladie</span>
             <span><kbd>Ctrl</kbd>+<kbd>C</kbd> <kbd>Ctrl</kbd>+<kbd>V</kbd> copier-coller · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler · <kbd>Ctrl</kbd>+<kbd>S</kbd> enregistrer</span>
             <span><i />case modifiée, pas encore enregistrée</span>
           </div>
@@ -609,6 +647,13 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
               <button key={`m-${g.key}`} className="pg-mgrp" onClick={() => toggle(g)} aria-expanded={isOpen(g)}><PostIcon p={g.post} />{postName(g)} · {g.team} · {g.rows.length}<u>{isOpen(g) ? "Masquer" : "Afficher"}</u></button>,
               ...(isOpen(g) ? g.rows : []).map((r) => {
                 const k = DAYS[mday][0], v = value(r, k), kd = kindOf(v), ri = rows.indexOf(r), off = offOn(r, k)
+                if (off?.hand) return (
+                  <div key={r.userId} className="pg-item off">
+                    <header><b>{r.name}</b><span>{/maladie/i.test(off.type) ? "Maladie" : "Congé"}</span></header>
+                    <p><Palmtree />{off.type} posé à la main pour ce jour.</p>
+                    <div className="pg-seg2"><button disabled={busy} onClick={() => markLeave(null, [[r, k]])}><X />Retirer</button></div>
+                  </div>
+                )
                 if (off) return (
                   <div key={r.userId} className="pg-item off">
                     <header><b>{r.name}</b><span>Congé</span></header>
@@ -626,6 +671,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
                       <button className={`repos${kd === "repos" ? " on" : ""}`} onClick={() => write([[r, k, REPOS]])}><Coffee />Repos</button>
                       <button className={`other${other ? " on" : ""}`} aria-label={`Autres horaires pour ${r.name}`} onClick={() => { setSel({ r0: ri, c0: mday, r1: ri, c1: mday }); setCustom({ in: v?.in || "08:00", out: v?.out || "16:00", error: "" }) }}><Clock /></button>
                     </div>
+                    <div className="pg-seg2"><button disabled={busy} onClick={() => markLeave("C", [[r, k]])}><Palmtree />Congé</button><button className="mal" disabled={busy} onClick={() => markLeave("S", [[r, k]])}><HeartPulse />Maladie</button></div>
                   </div>
                 )
               }),

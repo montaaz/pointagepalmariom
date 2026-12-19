@@ -511,6 +511,28 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       await applyHandDays(req, u.rows[0].id, changes)
       return json({ ok: true, manual })
     }
+    if (route === "planning/leave") {
+      // Planning grid: cells put on leave (C), sick leave (S) or released (null). Same store as the monthly report.
+      const list = Array.isArray(body.days) ? body.days.slice(0, 600) : []
+      const by = new Map<string, Record<string, string | null>>()
+      for (const x of list) {
+        const id = Number(x?.userId) || 0, date = String(x?.date || ""), code = x?.code === "C" || x?.code === "S" ? x.code : null
+        if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+        const key = `${id}|${date.slice(0, 7)}`
+        by.set(key, { ...(by.get(key) || {}), [date]: code })
+      }
+      if (!by.size) return fail("Aucun jour choisi.")
+      let n = 0
+      for (const [key, days] of by) {
+        const [id, month] = key.split("|")
+        const u = await pool.query(`SELECT id, "département" AS departement FROM public.users WHERE id = $1`, [Number(id)])
+        if (!u.rows[0] || !inScope(admin, u.rows[0].departement)) continue
+        await saveDays(u.rows[0].id, month, days, admin.username)
+        await applyHandDays(req, u.rows[0].id, days)
+        n += Object.keys(days).length
+      }
+      return json({ ok: true, days: n })
+    }
     if (route === "forecast/days/apply-all") {
       // One pass that writes every day already corrected by hand into the pay sheet (they were kept for the report only).
       if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)

@@ -30,7 +30,7 @@ export interface GridInfo {
   leave: string[]
 }
 /** A day of leave seen from the planning: validated (the person cannot work) or still waiting for an answer. */
-export interface LeaveDay { type: string; from: string; to: string; pending: boolean; paid?: boolean | null }
+export interface LeaveDay { type: string; from: string; to: string; pending: boolean; paid?: boolean | null; /** set by hand (planning or monthly report), not a leave request */ hand?: boolean }
 
 const plain = (v: any) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase()
 const show = (d: DayValue) => (d.in && d.out ? `${d.in}-${d.out}` : d.shift || "")
@@ -339,6 +339,16 @@ export async function weekLeaves(week: string) {
     const mine = out.get(Number(l.user_id)) || {}
     mine[d.key] = { type: l.type, from: l.a, to: l.b, pending: l.status !== "Approuvé", paid: l.paid }
     out.set(Number(l.user_id), mine)
+  })
+  // Days put on leave / sick leave by hand (planning grid or « Rapport mensuel ») count like a validated leave.
+  const months = [...new Set([week.slice(0, 7), addDays(week, 6).slice(0, 7)])]
+  const hand = await pool.query(`SELECT user_id, days FROM public.pay_forecast_adjust WHERE month = ANY($1) AND days IS NOT NULL`, [months]).catch(() => ({ rows: [] as any[] }))
+  for (const h of hand.rows) WEEK.forEach((d, i) => {
+    const day = addDays(week, i), code = h.days?.[day]
+    if (code !== "C" && code !== "S") return
+    const mine = out.get(Number(h.user_id)) || {}
+    mine[d.key] = { type: code === "S" ? "Congé maladie" : "Congé", from: day, to: day, pending: false, paid: true, hand: true }
+    out.set(Number(h.user_id), mine)
   })
   return out
 }
