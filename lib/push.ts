@@ -207,11 +207,82 @@ async function pushNewNotifications() {
   }
 }
 
+// ------------------------------------------------------------ rappel de retard → l'employé lui-même
+/** Minutes après le début du poste, sans aucun pointage, avant de prévenir l'employé. */
+const LATE_AFTER = 30
+/** Passé ce délai le rappel n'a plus de sens (l'employé est compté absent, ou le planning est faux). */
+const LATE_UNTIL = 180
+const DAY_COLS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"]
+const late = { running: false }
+
+/**
+ * Chaque minute : un employé qui a activé les notifications, qui est prévu au planning aujourd'hui,
+ * et qui n'a toujours pas pointé 30 minutes après le début de son poste, reçoit UN rappel.
+ * Jamais pendant un repos, un congé (demande validée ou jour posé à la main) ni pour un compte bloqué.
+ */
+async function pushLateReminders() {
+  if (late.running) return
+  late.running = true
+  try {
+    await ensurePushTables()
+    await pool.query(`CREATE TABLE IF NOT EXISTS public.push_reminders (
+      user_id INTEGER NOT NULL, day DATE NOT NULL, kind TEXT NOT NULL, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (user_id, day, kind))`)
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Tunis", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]))
+    const day = `${parts.year}-${parts.month}-${parts.day}`, now = Number(parts.hour) * 60 + Number(parts.minute)
+    const col = DAY_COLS[new Date(`${day}T12:00:00Z`).getUTCDay()]
+    const who = await pool.query(
+      `SELECT u.id, u.username, s.${col} AS shift, COALESCE(NULLIF(s.${col}_in, ''), NULLIF(s.fixed_in, '')) AS start_at
+         FROM public.users u JOIN public.user_schedules s ON s.user_id = u.id
+        WHERE COALESCE(u.is_blocked, FALSE) = FALSE
+          AND EXISTS (SELECT 1 FROM public.push_subscriptions p WHERE p.kind = 'employee' AND p.user_id = u.id)
+          AND NOT EXISTS (SELECT 1 FROM public.push_reminders r WHERE r.user_id = u.id AND r.day = $1::date AND r.kind = 'late')`, [day])
+    const due = who.rows.filter((u: any) => {
+      const shift = String(u.shift || "").trim().toLowerCase(), m = /^(\d{1,2}):(\d{2})/.exec(String(u.start_at || ""))
+      if (!shift || shift === "repos" || !m) return false
+      u.start = Number(m[1]) * 60 + Number(m[2])
+      return now >= u.start + LATE_AFTER && now <= u.start + LATE_UNTIL
+    })
+    if (!due.length) return
+    const ids = due.map((u: any) => u.id)
+    // En congé : demande validée, ou jour posé à la main (congé, maladie, repos) dans le rapport / le planning.
+    const off = new Set<number>()
+    const lv = await pool.query(`SELECT DISTINCT user_id FROM public.leave_requests WHERE status = 'Approuvé' AND user_id = ANY($1::int[]) AND start_date <= $2::date AND end_date >= $2::date`, [ids, day]).catch(() => ({ rows: [] as any[] }))
+    lv.rows.forEach((r: any) => off.add(Number(r.user_id)))
+    const hd = await pool.query(`SELECT user_id FROM public.pay_forecast_adjust WHERE user_id = ANY($1::int[]) AND month = $2 AND days->>$3 IN ('C', 'S', 'R')`, [ids, day.slice(0, 7), day]).catch(() => ({ rows: [] as any[] }))
+    hd.rows.forEach((r: any) => off.add(Number(r.user_id)))
+    // Déjà pointé : un pointage du jour à partir de 4 h avant le début (la sortie du matin d'un poste de nuit ne compte pas).
+    const table = day.replace(/-/g, "_")
+    const punched = new Map<number, number[]>()
+    const pr = await pool.query(`SELECT user_id, EXTRACT(HOUR FROM device_time::timestamp) * 60 + EXTRACT(MINUTE FROM device_time::timestamp) AS m FROM public."${table}" WHERE user_id = ANY($1::int[])`, [ids]).catch(() => null)
+    if (!pr) return // pas encore de table de pointage pour aujourd'hui : on ne sait pas, donc on ne dérange personne
+    pr.rows.forEach((r: any) => punched.set(Number(r.user_id), [...(punched.get(Number(r.user_id)) || []), Number(r.m)]))
+    for (const u of due) {
+      if (off.has(Number(u.id))) continue
+      if ((punched.get(Number(u.id)) || []).some((m) => m >= u.start - 240)) continue
+      // Réservé d'abord : un rappel n'est jamais envoyé deux fois, même si deux serveurs tournent.
+      const got = await pool.query(`INSERT INTO public.push_reminders (user_id, day, kind) VALUES ($1, $2::date, 'late') ON CONFLICT DO NOTHING RETURNING user_id`, [u.id, day])
+      if (!got.rowCount) continue
+      const hhmm = `${String(Math.floor(u.start / 60)).padStart(2, "0")}:${String(u.start % 60).padStart(2, "0")}`
+      await pushToEmployee(Number(u.id), {
+        title: "Vous êtes en retard",
+        body: `Votre poste a commencé à ${hhmm} et aucun pointage n'est enregistré. Rejoignez vite votre poste et pointez.`,
+        url: "/espace", tag: `retard-${day}`,
+      })
+    }
+  } catch (e) {
+    console.error("[push] rappel de retard :", e)
+  } finally {
+    late.running = false
+  }
+}
+
 export function startPushLoop() {
   if (state.started || process.env.PUSH_LOOP === "0") return
   state.started = true
   setTimeout(() => {
     pushNewNotifications()
     setInterval(pushNewNotifications, 5000).unref?.()
+    pushLateReminders()
+    setInterval(pushLateReminders, 60_000).unref?.()
   }, 15_000)
 }
