@@ -16,7 +16,7 @@ type Day = { shift: string; in: string | null; out: string | null }
 type Leave = { type: string; from: string; to: string; pending: boolean; hand?: boolean }
 type Row = { userId: number; name: string; department: string; days: Record<string, Day>; planned: boolean; leave?: Record<string, Leave> }
 type Preset = { in: string; out: string } | null
-type Plan = { week: string; current: string; last: string; rows: Row[]; presets: { jour: Preset; nuit: Preset } }
+type Plan = { week: string; current: string; first?: string; last: string; rows: Row[]; presets: { jour: Preset; nuit: Preset } }
 type Kind = "jour" | "nuit" | "repos" | "vide"
 type Group = { key: string; team: string; post: string; rows: Row[] }
 const WORK: Kind[] = ["jour", "nuit"]
@@ -257,7 +257,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   const tabs = useMemo(() => {
     if (!plan) return []
     const n = 5
-    let start = plan.current
+    let start = plan.week < plan.current ? plan.week : plan.current
     if (plan.week > addDays(plan.current, 7 * (n - 1))) start = addDays(plan.week, -7 * Math.floor(n / 2))
     if (start > addDays(plan.last, -7 * (n - 1))) start = addDays(plan.last, -7 * (n - 1))
     return Array.from({ length: n }, (_, i) => addDays(start, 7 * i))
@@ -326,6 +326,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
       setMsg({ ok: false, text: `En congé validé, impossible de planifier : ${who.slice(0, 4).join(" ; ")}${who.length > 4 ? ` et ${who.length - 4} autre(s)` : ""}. ${refused.length} case${refused.length > 1 ? "s" : ""} laissée${refused.length > 1 ? "s" : ""} en congé${cells.length ? ", le reste est modifié" : ""}.` })
     }
     if (!cells.length) return
+    if (plan && plan.week < plan.current) return setMsg({ ok: false, text: "Une semaine passée se consulte, elle ne se modifie plus." })
     const next = { ...edits }
     for (const [r, k, v] of cells) {
       const key = `${r.userId}:${k}`
@@ -366,18 +367,20 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   }, [selected, markLeave])
   const fill = useCallback(async (v: Day | "jour" | "nuit") => {
     if (!range) return
+    if (plan && plan.week < plan.current) return setMsg({ ok: false, text: "Une semaine passée se consulte, elle ne se modifie plus." })
     const cells: [Row, string, Day][] = []
     for (let r = range.ra; r <= range.rb; r++) for (let c = range.ca; c <= range.cb; c++) if (rows[r]) cells.push([rows[r], DAYS[c][0], typeof v === "string" ? preset(v, rows[r]) : v])
     // A leave put by hand is taken away when the day is planned again.
     const hand = cells.filter(([r, k]) => offOn(r, k)?.hand).map(([r, k]) => [r, k] as [Row, string])
     if (hand.length && !(await markLeave(null, hand))) return
     write(cells, new Set(hand.map(([r, k]) => `${r.userId}:${k}`)))
-  }, [range, rows, write, preset, markLeave])
+  }, [range, rows, write, preset, markLeave, plan])
   const undo = useCallback(() => { if (!history.length) return; setEdits(history[history.length - 1]); setHistory(history.slice(0, -1)) }, [history])
   const focusGrid = () => box.current?.focus({ preventScroll: true })
   const pick = (next: { r0: number; c0: number; r1: number; c1: number }) => { setSel(next); focusGrid() }
 
   const openCustom = () => {
+    if (plan && plan.week < plan.current) return
     const first = range && rows[range.ra] ? value(rows[range.ra], DAYS[range.ca][0]) : undefined
     setCustom({ in: first?.in || "08:00", out: first?.out || "16:00", error: "" })
   }
@@ -468,7 +471,8 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   if (!plan) return <div className="pg" ref={root}><style>{CSS}</style><div className="pg-empty">{loading ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#1f6f54]" /> : "Le planning ne peut pas être affiché. Rechargez la page."}</div></div>
 
   const today = todayIso()
-  const isNow = plan.week === plan.current
+  const isNow = plan.week === plan.current, isPast = plan.week < plan.current
+  const weeksAgo = (w: string) => Math.round((dateOf(plan.current).getTime() - dateOf(w).getTime()) / 6048e5)
   const totals = DAYS.map(([k]) => ({ jour: list.filter((r) => !offOn(r, k) && kindOf(value(r, k)) === "jour").length, nuit: list.filter((r) => !offOn(r, k) && kindOf(value(r, k)) === "nuit").length, conge: list.filter((r) => offOn(r, k)).length }))
   const worked = (r: Row) => DAYS.filter(([k]) => !offOn(r, k) && WORK.includes(kindOf(value(r, k)))).length
   // Who is on validated leave this week, who still waits for an answer, and which planned days must be given to someone else.
@@ -479,7 +483,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   const noRest = list.filter((r) => worked(r) === 7).length, planned = list.filter((r) => worked(r) > 0).length
   const all = { jour: totals.reduce((a, t) => a + t.jour, 0), nuit: totals.reduce((a, t) => a + t.nuit, 0) }
   const people = new Set(Object.keys(edits).map((k) => k.split(":")[0])).size
-  const tabName = (w: string) => (w === plan.current ? "Cette semaine" : w === addDays(plan.current, 7) ? "Semaine prochaine" : `Dans ${Math.round((dateOf(w).getTime() - dateOf(plan.current).getTime()) / 6048e5)} semaines`)
+  const tabName = (w: string) => (w < plan.current ? (weeksAgo(w) === 1 ? "Semaine dernière" : `Il y a ${weeksAgo(w)} semaines`) : w === plan.current ? "Cette semaine" : w === addDays(plan.current, 7) ? "Semaine prochaine" : `Dans ${Math.round((dateOf(w).getTime() - dateOf(plan.current).getTime()) / 6048e5)} semaines`)
   const tabDates = (w: string) => { const a = dateOf(w), b = dateOf(addDays(w, 6)); return `${a.getMonth() === b.getMonth() ? a.getDate() : short(w)} – ${short(addDays(w, 6))}` }
   const long = (day: string) => dateOf(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })
   const postName = (g: Group) => (g.post === "jour" ? "Poste de jour" : g.post === "nuit" ? "Poste de nuit" : "Sans poste cette semaine")
@@ -505,7 +509,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
     <section className={`pg${wide ? "" : " narrow"}${tight ? " tight" : ""}${stick ? " stick" : ""}`} ref={root} aria-label="Planning de la semaine">
       <style>{CSS}</style>
       <div className="pg-weeks">
-        <button className="pg-nav" onClick={() => go(addDays(plan.week, -7))} disabled={plan.week <= plan.current || loading} aria-label="Semaine précédente"><ChevronLeft className="h-4 w-4" /></button>
+        <button className="pg-nav" onClick={() => go(addDays(plan.week, -7))} disabled={plan.week <= (plan.first || plan.current) || loading} title="Semaine précédente" aria-label="Semaine précédente"><ChevronLeft className="h-4 w-4" /></button>
         <div className="pg-strip" role="tablist" aria-label="Semaine">
           {tabs.map((w) => {
             const s = sums[w]
@@ -524,7 +528,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
       <div className="pg-top">
         <div className="pg-ttl">
           <h2>Du {long(plan.week)} au {long(addDays(plan.week, 6))} {dateOf(addDays(plan.week, 6)).getFullYear()}</h2>
-          <p><span className={`pg-tag ${isNow ? "now" : "next"}`}>{isNow ? "Semaine en cours" : "Semaine à venir"}</span>{isNow ? "Ce que vous enregistrez s'applique tout de suite." : "Enregistrée maintenant, appliquée le lundi. Les employés la voient déjà."}</p>
+          <p><span className={`pg-tag ${isNow ? "now" : "next"}`}>{isPast ? "Semaine passée" : isNow ? "Semaine en cours" : "Semaine à venir"}</span>{isPast ? "Le planning tel qu'il était cette semaine-là. Lecture seule ; Congé et Maladie restent possibles." : isNow ? "Ce que vous enregistrez s'applique tout de suite." : "Enregistrée maintenant, appliquée le lundi. Les employés la voient déjà."}</p>
         </div>
         {teams.length > 1 && (
           <NiceSelect className="pg-sel" value={team} onChange={(e) => { setTeam(e.target.value); setSel(null) }} aria-label="Équipe">
@@ -533,7 +537,7 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
           </NiceSelect>
         )}
         <label className="pg-search"><Search /><input value={query} onChange={(e) => { setQuery(e.target.value); setSel(null) }} placeholder="Chercher un employé" aria-label="Chercher un employé" /></label>
-        {!isNow && <button className="pg-btn" disabled={busy || loading} onClick={copyPrevious} title="Remplit cette semaine comme la semaine d'avant. Rien n'est enregistré avant « Enregistrer »."><Copy />Copier la semaine d'avant</button>}
+        {!isNow && !isPast && <button className="pg-btn" disabled={busy || loading} onClick={copyPrevious} title="Remplit cette semaine comme la semaine d'avant. Rien n'est enregistré avant « Enregistrer »."><Copy />Copier la semaine d'avant</button>}
         <a className="pg-btn" href={`/api/admin/espace/planning/week.xlsx?week=${plan.week}${team ? `&team=${encodeURIComponent(team)}` : ""}`} title="Télécharger cette semaine au format Excel du centre"><Download />Excel</a>
       </div>
 
@@ -560,10 +564,10 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
         <>
           <div className="pg-tools">
             <small>{count ? `${count} case${count > 1 ? "s" : ""}` : "Cliquez une case"}</small>
-            <button className="pg-set jour" disabled={!count} onClick={() => { fill("jour"); focusGrid() }} title={label("jour") || undefined}><Sun />Jour<kbd>J</kbd></button>
-            <button className="pg-set nuit" disabled={!count} onClick={() => { fill("nuit"); focusGrid() }} title={label("nuit") || undefined}><Moon />Nuit<kbd>N</kbd></button>
-            <button className="pg-set repos" disabled={!count} onClick={() => { fill(REPOS); focusGrid() }}><Coffee />Repos<kbd>R</kbd></button>
-            <button className="pg-set other" disabled={!count} onClick={openCustom}><Clock />Horaires<kbd>H</kbd></button>
+            <button className="pg-set jour" disabled={!count || isPast} onClick={() => { fill("jour"); focusGrid() }} title={label("jour") || undefined}><Sun />Jour<kbd>J</kbd></button>
+            <button className="pg-set nuit" disabled={!count || isPast} onClick={() => { fill("nuit"); focusGrid() }} title={label("nuit") || undefined}><Moon />Nuit<kbd>N</kbd></button>
+            <button className="pg-set repos" disabled={!count || isPast} onClick={() => { fill(REPOS); focusGrid() }}><Coffee />Repos<kbd>R</kbd></button>
+            <button className="pg-set other" disabled={!count || isPast} onClick={openCustom}><Clock />Horaires<kbd>H</kbd></button>
             <button className="pg-set conge" disabled={!count || busy} onClick={async () => { await fillLeave("C"); focusGrid() }} title="Mettre en congé : enregistré tout de suite, reporté dans la fiche de présence"><Palmtree />Congé<kbd>C</kbd></button>
             <button className="pg-set mal" disabled={!count || busy} onClick={async () => { await fillLeave("S"); focusGrid() }} title="Mettre en congé maladie : enregistré tout de suite, reporté dans la fiche de présence"><HeartPulse />Maladie<kbd>M</kbd></button>
             <button className="pg-set repos" disabled={!history.length} onClick={() => { undo(); focusGrid() }} title="Annuler la dernière modification (Ctrl+Z)" aria-label="Annuler la dernière modification"><Undo2 /></button>

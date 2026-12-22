@@ -67,15 +67,35 @@ export async function currentPlans(departments: string[] | null) {
        FROM public.users u LEFT JOIN public.user_schedules s ON s.user_id = u.id
       WHERE ($1::text[] IS NULL OR u."département" = ANY($1::text[]))
       ORDER BY u."département", u.username`, [departments])
-  return r.rows.map((u: any) => {
-    const days: Record<string, DayValue> = {}
-    for (const { key } of WEEK) {
-      const dIn = u[`${key}_in`] || (u.is_fixed && plain(u[key]) !== "repos" ? u.fixed_in : null)
-      const dOut = u[`${key}_out`] || (u.is_fixed && plain(u[key]) !== "repos" ? u.fixed_out : null)
-      days[key] = { shift: u[key] || "", in: dIn || null, out: dOut || null }
-    }
-    return { id: Number(u.uid), name: u.uname as string, department: (u.departement || "") as string, matricule: u.zktime_id, days }
-  })
+  return r.rows.map((u: any) => ({ id: Number(u.uid), name: u.uname as string, department: (u.departement || "") as string, matricule: u.zktime_id, days: daysOf(u) }))
+}
+
+/** The seven days of a planning line (user_schedules, or its copy kept for a past week). */
+function daysOf(u: any) {
+  const days: Record<string, DayValue> = {}
+  for (const { key } of WEEK) {
+    const dIn = u[`${key}_in`] || (u.is_fixed && plain(u[key]) !== "repos" ? u.fixed_in : null)
+    const dOut = u[`${key}_out`] || (u.is_fixed && plain(u[key]) !== "repos" ? u.fixed_out : null)
+    days[key] = { shift: u[key] || "", in: dIn || null, out: dOut || null }
+  }
+  return days
+}
+
+/** The oldest week whose planning was kept: past weeks can be read back to it. */
+export async function firstKeptWeek() {
+  const r = await pool.query(`SELECT to_char(MIN(week_start), 'YYYY-MM-DD') AS w FROM public.week_schedules`).catch(() => ({ rows: [] as any[] }))
+  const w = r.rows[0]?.w as string | undefined, now = mondayIso()
+  return w && w < now ? w : now
+}
+
+/** A past week, as it was planned then: the copy kept that week, with the changes saved for it. The same source as the lateness calculation. */
+async function pastPlans(week: string, departments: string[] | null) {
+  const r = await pool.query(
+    `SELECT u.id AS uid, u.username AS uname, u."département" AS departement, u.zktime_id, w.schedule
+       FROM public.users u LEFT JOIN public.week_schedules w ON w.user_id = u.id AND w.week_start = $2::date
+      WHERE ($1::text[] IS NULL OR u."département" = ANY($1::text[]))
+      ORDER BY u."département", u.username`, [departments, week])
+  return r.rows.map((u: any) => ({ id: Number(u.uid), name: u.uname as string, department: (u.departement || "") as string, matricule: u.zktime_id, days: daysOf(u.schedule || {}) }))
 }
 
 // ---------------------------------------------------------------------------
@@ -356,10 +376,11 @@ const leaveText = (l: LeaveDay) => `${l.type.toLowerCase()} du ${frDate(l.from)}
 
 /** The planning of one week: the usual planning, replaced by what was imported or edited for that week and not applied yet. */
 export async function weekPlan(week: string, departments: string[] | null) {
-  const people = await currentPlans(departments), leaves = await weekLeaves(week)
+  const past = week < mondayIso()
+  const people = past ? await pastPlans(week, departments) : await currentPlans(departments), leaves = await weekLeaves(week)
   const r = await pool.query(
     `SELECT r.value AS row FROM public.planning_changes c, jsonb_array_elements(c.rows) r
-      WHERE c.status = 'Validé' AND c.week_start = $1 AND c.applied_at IS NULL ORDER BY c.id`, [week]).catch(() => ({ rows: [] as any[] }))
+      WHERE c.status = 'Validé' AND c.week_start = $1 AND ($2::boolean OR c.applied_at IS NULL) ORDER BY c.id`, [week, past]).catch(() => ({ rows: [] as any[] }))
   const over = new Map<number, Record<string, DayValue>>()
   for (const x of r.rows) over.set(Number(x.row.userId), { ...(over.get(Number(x.row.userId)) || {}), ...(x.row.after || {}) })
   const rows: WeekRow[] = people.map((p) => ({ userId: p.id, name: p.name, department: p.department, days: { ...p.days, ...(over.get(p.id) || {}) }, planned: over.has(p.id), leave: leaves.get(p.id) || {} }))

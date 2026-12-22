@@ -11,7 +11,7 @@ import {
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
 import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays, getRules } from "@/lib/forecast"
-import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
+import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, firstKeptWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
 
 export const dynamic = "force-dynamic"
 const pool = db()
@@ -229,15 +229,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     }
     if (route === "planning/week" || route === "planning/week.xlsx" || route === "planning/template") {
       await applyDueWeeks()
-      const now = mondayIso(), asked = String(req.nextUrl.searchParams.get("week") || "")
-      const valid = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= now && asked <= addDays(now, 7 * 12) && mondayIso(new Date(`${asked}T12:00:00`)) === asked
+      const now = mondayIso(), asked = String(req.nextUrl.searchParams.get("week") || ""), first = await firstKeptWeek()
+      const valid = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= first && asked <= addDays(now, 7 * 12) && mondayIso(new Date(`${asked}T12:00:00`)) === asked
       const week = valid ? asked : route === "planning/template" ? addDays(now, 7) : now
       if (route !== "planning/week") {
         const team = String(req.nextUrl.searchParams.get("team") || "") || undefined
         return xlsx(await weekWorkbook(week, admin.departments, team), `planning-${team ? `${team.normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-` : ""}${week}.xlsx`)
       }
       const plan = await weekPlan(week, admin.departments)
-      return json({ ok: true, week, current: now, last: addDays(now, 7 * 12), ...plan })
+      return json({ ok: true, week, current: now, first, last: addDays(now, 7 * 12), ...plan })
     }
     if (route === "planning") {
       await applyDueWeeks()
