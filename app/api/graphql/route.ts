@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { applyDueWeeks } from "@/lib/planning";
 import { getPointageRules } from "@/lib/pointage-rules";
+import { pairedMinutes, fmtMins } from "@/lib/punch-time";
 import { currentStaff, verifyLogin, verifyPassword, hashPassword, passwordProblem, closeSessionsOf, clientAddress, sameOrigin } from "@/lib/espace";
 import { ApolloServer } from '@apollo/server';
 import { startServerAndCreateNextHandler } from '@as-integrations/next';
@@ -66,6 +67,8 @@ const typeDefs = `#graphql
     daysLateCount: Float
     "Au travail en ce moment : aujourd'hui, la dernière empreinte est une entrée."
     atWork: Boolean
+    "Toutes les empreintes du jour, dans l'ordre."
+    punches: [String]
   }
 
   type AttendanceRecord {
@@ -247,6 +250,8 @@ const typeDefs = `#graphql
     log: String
     block: Boolean
     auto_infraction: Float
+    "Toutes les empreintes du jour, dans l'ordre : « 06:42,16:39,23:39,23:46 »."
+    punches: String
   }
 
   type PayrollLogEntry {
@@ -1024,6 +1029,7 @@ async function initializePayrollTable(month: string) {
         await client.query(`ALTER TABLE public."${tableName}" ADD COLUMN IF NOT EXISTS salaire_net FLOAT DEFAULT 0`);
         await client.query(`ALTER TABLE public."${tableName}" ADD COLUMN IF NOT EXISTS log TEXT`);
         await client.query(`ALTER TABLE public."${tableName}" ADD COLUMN IF NOT EXISTS block BOOLEAN DEFAULT FALSE`);
+        await client.query(`ALTER TABLE public."${tableName}" ADD COLUMN IF NOT EXISTS punches TEXT`);
         // Index on date for the per-day lookups (personnelStatus uses WHERE date = $1)
         await client.query(`CREATE INDEX IF NOT EXISTS "idx_${tableName}_date" ON public."${tableName}" (date)`);
 
@@ -1086,6 +1092,7 @@ async function initializePayrollTable(month: string) {
   }
 }
 
+const punchColumnReady = new Set<string>();
 async function recomputePayrollForDate(targetDateStr: string, specificUserId: string | null = null) {
   invalidateCache();
   const todayNow = new Date();
@@ -1165,6 +1172,11 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
 
   const payrollTableName = `paiecurrent_${monthKey}`;
 
+  // Every fingerprint of the day is kept on the line (« 06:42,16:39,23:39,23:46 »), for the screens and the work time.
+  if (!punchColumnReady.has(payrollTableName)) {
+    await pool.query(`ALTER TABLE public."${payrollTableName}" ADD COLUMN IF NOT EXISTS punches TEXT`);
+    punchColumnReady.add(payrollTableName);
+  }
   // Pre-fetch 'updated' flags for all relevant users in one go
   const updatedFlagsQ = `SELECT user_id, updated, present, retard, remarque, clock_in, clock_out, mise_a_pied, p1_in, p1_out, p2_in, p2_out FROM public."${payrollTableName}" WHERE date = $1 ${specificUserId ? ' AND user_id = $2 ' : ''}`;
   const updatedFlagsP = specificUserId ? [dateSQL, specificUserId] : [dateSQL];
@@ -1294,6 +1306,7 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
       }
     }
     userPunches = dedupedPunches;
+    const punchList = userPunches.length ? userPunches.map((p: any) => formatTime(p.device_time)).join(',') : null;
 
 
     const schedule = schedulesMap.get(userIdNum);
@@ -1750,14 +1763,14 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
       return {
         finalPresent: Number(kept.present || 0), totalAdvance, dayExtra, dayPrime, dayInfraction, dayDoublage,
         miseAPiedDays: Number(kept.mise_a_pied || 0), retardMins: Number(kept.retard || 0), finalRemark: kept.remarque ?? null,
-        userId: user.id, dateSQL, username: user.username, clockIn: kept.clock_in ?? null, clockOut: kept.clock_out ?? null, forceUpdated,
+        userId: user.id, dateSQL, username: user.username, clockIn: kept.clock_in ?? null, clockOut: kept.clock_out ?? null, forceUpdated, punchList,
         coupureP1In: kept.p1_in ?? null, coupureP1Out: kept.p1_out ?? null, coupureP2In: kept.p2_in ?? null, coupureP2Out: kept.p2_out ?? null
       };
     }
 
     return {
       finalPresent, totalAdvance, dayExtra, dayPrime, dayInfraction, dayDoublage, miseAPiedDays, retardMins, finalRemark,
-      userId: user.id, dateSQL, username: user.username, clockIn, clockOut, forceUpdated,
+      userId: user.id, dateSQL, username: user.username, clockIn, clockOut, forceUpdated, punchList,
       coupureP1In, coupureP1Out, coupureP2In, coupureP2Out
     };
   }));
@@ -1768,11 +1781,11 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
     await pool.query(
       `INSERT INTO public."${payrollTableName}"(
         present, acompte, extra, prime, infraction, doublage, mise_a_pied, retard, remarque,
-        user_id, date, username, clock_in, clock_out, updated, p1_in, p1_out, p2_in, p2_out
+        user_id, date, username, clock_in, clock_out, updated, p1_in, p1_out, p2_in, p2_out, punches
       )
       SELECT * FROM unnest(
         $1::float[], $2::float[], $3::float[], $4::float[], $5::float[], $6::float[], $7::float[], $8::int[], $9::text[],
-        $10::int[], $11::date[], $12::text[], $13::text[], $14::text[], $15::boolean[], $16::text[], $17::text[], $18::text[], $19::text[]
+        $10::int[], $11::date[], $12::text[], $13::text[], $14::text[], $15::boolean[], $16::text[], $17::text[], $18::text[], $19::text[], $20::text[]
       )
       ON CONFLICT(user_id, date) DO UPDATE SET
         present = CASE 
@@ -1806,11 +1819,12 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
         p1_in = EXCLUDED.p1_in,
         p1_out = EXCLUDED.p1_out,
         p2_in = EXCLUDED.p2_in,
-        p2_out = EXCLUDED.p2_out`,
+        p2_out = EXCLUDED.p2_out,
+        punches = EXCLUDED.punches`,
       [
         val('finalPresent'), val('totalAdvance'), val('dayExtra'), val('dayPrime'), val('dayInfraction'), val('dayDoublage'), val('miseAPiedDays'), val('retardMins'), val('finalRemark'),
         val('userId'), val('dateSQL'), val('username'), val('clockIn'), val('clockOut'), val('forceUpdated'),
-        val('coupureP1In'), val('coupureP1Out'), val('coupureP2In'), val('coupureP2Out')
+        val('coupureP1In'), val('coupureP1Out'), val('coupureP2In'), val('coupureP2Out'), val('punchList')
       ]
     );
   }
@@ -2657,12 +2671,15 @@ const resolvers: any = {
       const stored = new Map<string, any>();
       for (const mk of months) {
         const rows = await pool.query(
-          `SELECT date, present, clock_in, clock_out FROM public."paiecurrent_${mk}" WHERE user_id = $1`, [userId]).catch(() => ({ rows: [] as any[] }));
+          `SELECT * FROM public."paiecurrent_${mk}" WHERE user_id = $1`, [userId]).catch(() => ({ rows: [] as any[] }));
         for (const r of rows.rows) stored.set(formatDateLocal(r.date) as string, r);
       }
       const mins = (t: any) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
       for (const r of results) {
         const k = stored.get(r.date);
+        // The fingerprints kept on the computed day are the ones that belong to it (a night exit goes with its night).
+        const kept = k?.punches ? String(k.punches).split(',').filter(Boolean) : null;
+        if (kept) r.raw_punches = kept;
         if (!k || isCoupure) continue;
         const a = mins(k.clock_in), b = mins(k.clock_out);
         // No entry on the computed day: the raw punch seen here belongs to another day (exit of the night before).
@@ -2670,7 +2687,9 @@ const resolvers: any = {
         r.clockIn = String(k.clock_in).slice(0, 5);
         r.clockOut = b === null ? null : String(k.clock_out).slice(0, 5);
         if (b !== null) {
-          r.hours = parseFloat((((b - a + 1440) % 1440) / 60).toFixed(1));
+          // Four fingerprints or more: the time is the sum of each entry → exit, not first → last.
+          const paired = kept && !k.updated ? pairedMinutes(kept) : null;
+          r.hours = parseFloat(((paired ?? ((b - a + 1440) % 1440)) / 60).toFixed(1));
           if (b < a) r.shift = "Nuit";
         }
       }
@@ -3116,6 +3135,11 @@ const resolvers: any = {
           }
         }
 
+        const punchTimes = userPunches.map((p: any) => formatTime(p.device_time)).filter(Boolean) as string[];
+        if (!workedHours && !isCoupure && !isManuallyUpdated) {
+          const paired = pairedMinutes(punchTimes);
+          if (paired !== null) workedHours = fmtMins(paired);
+        }
         if (!workedHours) {
           if (clockIn && clockOut) {
             try {
@@ -3150,6 +3174,7 @@ const resolvers: any = {
           user,
           attendance: userPunches[0] || null,
           atWork,
+          punches: punchTimes,
           clockIn,
           clockOut,
           state,

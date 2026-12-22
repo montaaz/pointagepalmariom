@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, Fragment } from "react"
+import { PunchToggle, PunchDetails, hasManyPunches } from "./punch-details"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -39,6 +40,8 @@ const GET_PERSONNEL_STATUS = gql`
       delay
       infraction
       remarque
+      workedHours
+      punches
     }
   }
 `
@@ -75,6 +78,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
   const [date, setDate] = useState<Date | undefined>(logicalNow)
   const [liveMonitorStart, setLiveMonitorStart] = useState<Date | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [openPunch, setOpenPunch] = useState<string | null>(null)
   const [filter, setFilter] = useState<FilterType>("tous")
 
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -186,7 +190,12 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
           } catch (e) { }
         }
 
+        // The server counts every fingerprint (entry → exit by entry → exit): its figure wins.
+        const wh = /^(\d+)h (\d+)m$/.exec(String(item.workedHours || ""))
+        if (wh) totalMins = Number(wh[1]) * 60 + Number(wh[2])
+
         return {
+          punches: item.punches || [],
           id: user.id,
           name: user.username,
           photo: user.photo,
@@ -380,7 +389,8 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
             </thead>
             <tbody className="divide-y divide-[#b9cfc4]/30">
               {filteredEmployees.map((emp: any) => (
-                <tr key={emp.id} className="hover:bg-[#f4f8f5]/50 transition-colors group">
+               <Fragment key={emp.id}>
+                <tr className="hover:bg-[#f4f8f5]/50 transition-colors group">
                   <td className="px-4 py-4">
                     <span className="text-xs font-black text-[#1f6f54] opacity-40 bg-[#1f6f54]/5 px-2 py-1 rounded">#{emp.zktecoId || emp.id}</span>
                   </td>
@@ -426,6 +436,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                     <div className="flex flex-col items-center gap-1">
                       <div className="font-mono font-black text-[#12332a] text-base">{emp.p1_out || emp.clockOut || "--:--"}</div>
                       {emp.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-[10px] border-t border-[#b9cfc4]/30 pt-1 leading-none">{emp.p2_out}</div>}
+                      <PunchToggle punches={emp.punches} open={openPunch === String(emp.id)} onToggle={() => setOpenPunch(openPunch === String(emp.id) ? null : String(emp.id))} />
                     </div>
                   </td>
                   <td className="px-4 py-4 text-center">
@@ -488,6 +499,10 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                     </Button>
                   </td>
                 </tr>
+                {openPunch === String(emp.id) && hasManyPunches(emp.punches) && (
+                  <tr><td colSpan={9} className="px-4 pb-4 pt-0"><PunchDetails punches={emp.punches} /></td></tr>
+                )}
+               </Fragment>
               ))}
             </tbody>
           </table>
@@ -622,6 +637,13 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                   </div>
                 )}
               </div>
+
+              {hasManyPunches(emp.punches) && (
+                <div className="flex flex-col items-center gap-2">
+                  <PunchToggle punches={emp.punches} open={openPunch === String(emp.id)} onToggle={() => setOpenPunch(openPunch === String(emp.id) ? null : String(emp.id))} />
+                  {openPunch === String(emp.id) && <div className="w-full"><PunchDetails punches={emp.punches} /></div>}
+                </div>
+              )}
 
               {/* Footer info */}
               <div className="flex items-center justify-between text-[9px] font-bold text-[#1f6f54]/30 uppercase tracking-[0.2em] px-1">

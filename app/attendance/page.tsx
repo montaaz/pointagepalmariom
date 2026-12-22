@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Clock, CheckCircle, Search, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Users, Filter, XCircle, Award, TrendingUp, Coffee, Radio } from "lucide-react"
-import { useState, useMemo, Suspense, useEffect, useRef } from "react"
+import { useState, useMemo, Suspense, useEffect, useRef, Fragment } from "react"
+import { PunchToggle, PunchDetails, hasManyPunches } from "@/components/punch-details"
 import { useSearchParams } from "next/navigation"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { format, subDays, addDays } from "date-fns"
@@ -50,6 +51,7 @@ const GET_PERSONNEL_STATUS = gql`
       shift
       lastPunch
       workedHours
+      punches
       p1_in
       p1_out
       p2_in
@@ -145,6 +147,7 @@ function AttendanceContent() {
 
   const [date, setDate] = useState<Date>(getLogicalNow())
   const [searchTerm, setSearchTerm] = useState("")
+  const [openPunch, setOpenPunch] = useState<string | null>(null)
   const [selectedDept, setSelectedDept] = useState("all")
   const [statusFilter, setStatusFilter] = useState<"all" | "Present" | "OnSite" | "Absent" | "Retard" | "Repos">("all")
   const [showTopPerformers, setShowTopPerformers] = useState(false)
@@ -733,7 +736,8 @@ function AttendanceContent() {
                       <tr><td colSpan={8} className="p-20 text-center text-[#4d665d] text-xl font-bold animate-pulse">Chargement des présences...</td></tr>
                     ) : filteredPersonnel.length > 0 ? (
                       filteredPersonnel.map((person: any) => (
-                        <tr key={person.user.id} id={`user-row-${person.user.id}`} className="hover:bg-[#f4f8f5]/50 transition-colors group">
+                       <Fragment key={person.user.id}>
+                        <tr id={`user-row-${person.user.id}`} className="hover:bg-[#f4f8f5]/50 transition-colors group">
                           <td className="px-6 py-4 text-center">
                             <span className="text-xs font-black text-[#1f6f54] opacity-40 bg-[#1f6f54]/5 px-2 py-1 rounded">#{person.user.id}</span>
                           </td>
@@ -777,6 +781,7 @@ function AttendanceContent() {
                             <div className="flex flex-col items-center gap-1">
                               <div className="font-mono font-black text-[#12332a] text-lg">{person.p1_out || person.clockOut || "--:--"}</div>
                               {person.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-sm border-t border-[#b9cfc4]/30 pt-1">{person.p2_out}</div>}
+                              <PunchToggle punches={person.punches} open={openPunch === String(person.user.id)} onToggle={() => setOpenPunch(openPunch === String(person.user.id) ? null : String(person.user.id))} />
                             </div>
                           </td>
                           <td className="px-6 py-4 text-center">
@@ -827,6 +832,10 @@ function AttendanceContent() {
                             </div>
                           </td>
                         </tr>
+                        {openPunch === String(person.user.id) && hasManyPunches(person.punches) && (
+                          <tr><td colSpan={8} className="px-6 pb-4 pt-0"><PunchDetails punches={person.punches} /></td></tr>
+                        )}
+                       </Fragment>
                       ))
                     ) : (
                       <tr><td colSpan={8} className="p-20 text-center text-[#4d665d] text-xl italic opacity-50">Aucune donnée pour cette sélection.</td></tr>
@@ -912,6 +921,13 @@ function AttendanceContent() {
                           </div>
                         )}
                       </div>
+
+                      {hasManyPunches(person.punches) && (
+                        <div className="flex flex-col items-center gap-2">
+                          <PunchToggle punches={person.punches} open={openPunch === String(person.user.id)} onToggle={() => setOpenPunch(openPunch === String(person.user.id) ? null : String(person.user.id))} />
+                          {openPunch === String(person.user.id) && <div className="w-full"><PunchDetails punches={person.punches} /></div>}
+                        </div>
+                      )}
 
                       {/* Footer Row: ID + Shift */}
                       <div className="flex items-center justify-between px-1">

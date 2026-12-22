@@ -26,7 +26,9 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { ChevronLeft, FileText, Printer, Save, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Wallet, CheckCircle, XCircle, Loader2, RotateCcw, Clock, Edit2, History, Lock, Unlock } from "lucide-react"
-import { useState, useMemo, useEffect } from "react"
+import { useState, useMemo, useEffect, Fragment } from "react"
+import { pairedMinutes } from "@/lib/punch-time"
+import { PunchToggle, PunchDetails } from "@/components/punch-details"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, getDaysInMonth } from "date-fns"
@@ -73,6 +75,8 @@ const GET_PAYROLL = gql`
       p1_out
       p2_in
       p2_out
+      punches
+      updated
       paid
       salaire_net
       log
@@ -181,6 +185,7 @@ export default function UserFichePage() {
     const [blockFiche, { loading: blocking }] = useMutation(BLOCK_FICHE)
 
     const [nbMonth, setNbMonth] = useState<number | ''>('')
+    const [openPunch, setOpenPunch] = useState<string | null>(null)
     const [infractionsRemoved, setInfractionsRemoved] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [isOverrideDialogOpen, setIsOverrideDialogOpen] = useState(false)
@@ -312,6 +317,12 @@ export default function UserFichePage() {
         }
         if (user?.is_coupure) {
             return diff(r.p1_in, r.p1_out) + diff(r.p2_in, r.p2_out)
+        }
+        // Four fingerprints or more: each entry → exit is counted, not the time outside.
+        // A day whose hours were corrected by hand keeps the hours written by hand.
+        if (!r.updated && r.clock_in && r.clock_out) {
+            const paired = pairedMinutes(r.punches)
+            if (paired !== null) return paired
         }
         return diff(r.clock_in, r.clock_out)
     }
@@ -831,8 +842,10 @@ export default function UserFichePage() {
                                     <tbody>
                                         {payroll.map((r: any) => {
                                             const date = new Date(r.date);
+                                            const showPunches = openPunch === r.date && !isCoupureMode && parseFloat(r.present || 0) > 0
                                             return (
-                                                <tr key={r.id} id={`fiche-row-${r.date}`} onClick={() => !stats.isPaid && startEdit(r)} className={cn(
+                                              <Fragment key={r.id}>
+                                                <tr id={`fiche-row-${r.date}`} onClick={() => !stats.isPaid && startEdit(r)} className={cn(
                                                     "cursor-pointer print:hover:bg-transparent transition-colors",
                                                     highlightedDate === r.date
                                                         ? "fiche-row-highlight"
@@ -859,7 +872,7 @@ export default function UserFichePage() {
                                                             <td className="border border-[#12332a] p-1 print:p-0.5 text-[8px] print:text-[6.5pt] text-center font-mono">{r.p2_out || "-"}</td>
                                                         </>
                                                     )}
-                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54]">{formatDuration(computeWorkMinutes(r))}</td>
+                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54]">{formatDuration(computeWorkMinutes(r))}{!isCoupureMode && parseFloat(r.present || 0) > 0 && <span className="mt-1 block"><PunchToggle punches={r.punches} open={openPunch === r.date} onToggle={() => setOpenPunch(openPunch === r.date ? null : r.date)} /></span>}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right">{r.acompte > 0 ? `${r.acompte}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-emerald-600">{r.extra > 0 ? `${r.extra}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-cyan-600 font-bold">{r.doublage > 0 ? `${r.doublage}` : ""}</td>
@@ -881,6 +894,10 @@ export default function UserFichePage() {
                                                         </div>
                                                     </td>
                                                 </tr>
+                                                {showPunches && (
+                                                    <tr className="print:hidden"><td colSpan={12} className="border border-[#12332a] p-2"><PunchDetails punches={r.punches} /></td></tr>
+                                                )}
+                                              </Fragment>
                                             );
                                         })}
                                     </tbody>
