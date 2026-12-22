@@ -1314,7 +1314,9 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
     // A day left blank in the planning is a day without work, never an absence.
     if (!shiftType || !String(shiftType).trim()) shiftType = "Repos";
 
-    // Override Repos if they actually came to work, so we calculate Retards
+    // No work planned that day: whoever comes anyway is present, never late.
+    const unplannedDay = shiftType === "Repos";
+    // Override Repos if they actually came to work, so the day is counted
     if (userPunches.length > 0 && shiftType === "Repos") {
       shiftType = "Matin";
     }
@@ -1582,6 +1584,12 @@ async function recomputePayrollForDate(targetDateStr: string, specificUserId: st
           }
         }
       }
+    }
+
+    if (unplannedDay && isRetard && !isAbsent) {
+      isRetard = false;
+      calculatedRetardMins = 0;
+      reason = "";
     }
 
     // Tolerance: a lateness of a few minutes is forgiven when the rule is on.
@@ -2913,7 +2921,9 @@ const resolvers: any = {
         const sTypeUpper = (shiftType || "").toUpperCase();
         let liveDelay = null;
         let isLiveRetard = false;
-        if (hasPunches && sTypeUpper !== "REPOS") {
+        // No work planned that day: whoever comes anyway is present, never late.
+        const unplannedDay = originalShiftType === "Repos";
+        if (hasPunches && sTypeUpper !== "REPOS" && !unplannedDay) {
           let startHour = (sTypeUpper === "SOIR") ? 16 : 7;
 
           // Planned hours of the day when there are some; the old 07:00 / 16:00 shifts otherwise.
@@ -2938,7 +2948,7 @@ const resolvers: any = {
         // If DB says retard but live calculation (with corrected shiftType) says NO retard, we trust the corrected logic
         // EXCEPT if the DB retard is a manual override (which we can't easily distinguish from auto, but usually auto matches format)
         // With planned hours, an automatic line of the register never beats what the punches say now.
-        const dbRetard = fixedStart && currentRetardRecord?.auto ? null : currentRetardRecord;
+        const dbRetard = (fixedStart || unplannedDay) && currentRetardRecord?.auto ? null : currentRetardRecord;
         if (dbRetard) {
           // Re-check detection with the SAFE shiftType
           if (hasPunches && sTypeUpper === "SOIR" && clockIn && !fixedStart) {
