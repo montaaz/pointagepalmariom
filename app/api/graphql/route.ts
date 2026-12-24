@@ -270,6 +270,7 @@ const typeDefs = `#graphql
     avgHoursPerDay: Float
     totalRetard: Int
     onTimeDays: Float
+    absences: Int
   }
 
   input PayrollInput {
@@ -2500,16 +2501,29 @@ const resolvers: any = {
         const usersRes = await pool.query('SELECT id, username, photo, \"département\" as departement FROM public.users WHERE role != \'admin\' AND is_blocked = FALSE');
         const users = usersRes.rows;
 
-        const statsMap = new Map<string, { totalMins: number, daysWorked: number, totalRetard: number, onTimeDays: number, totalInfractions: number }>();
+        // Only days already lived count: a day to come, even filled in advance, says nothing about performance.
+        const today = formatDateLocal(getLogicalDate(new Date())) as string;
+        const dayOf = (d: any) => (d instanceof Date ? formatDateLocal(d) : String(d).slice(0, 10)) as string;
+        const plain = (t: any) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+        const statsMap = new Map<string, { totalMins: number, daysWorked: number, totalRetard: number, onTimeDays: number, totalInfractions: number, absences: number }>();
 
         payroll.forEach((row: any) => {
-          const presentVal = parseFloat(row.present || 0);
-          if (presentVal <= 0) return;
+          const date = dayOf(row.date);
+          if (date > today) return;
           const uid = String(row.user_id);
-          if (!statsMap.has(uid)) {
-            statsMap.set(uid, { totalMins: 0, daysWorked: 0, totalRetard: 0, onTimeDays: 0, totalInfractions: 0 });
-          }
+          if (!statsMap.has(uid)) statsMap.set(uid, { totalMins: 0, daysWorked: 0, totalRetard: 0, onTimeDays: 0, totalInfractions: 0, absences: 0 });
           const stats = statsMap.get(uid)!;
+          const presentVal = parseFloat(row.present || 0);
+          const remark = plain(row.remarque);
+          // Rest, leave and sick leave are neither worked days nor absences.
+          const away = remark.startsWith("repos") || remark.startsWith("conge") || remark.includes("maladie");
+          const pointed = !!(row.clock_in && String(row.clock_in).trim()) || !!(row.clock_out && String(row.clock_out).trim());
+          if (presentVal <= 0) {
+            if (!away && date < today) stats.absences += 1;
+            return;
+          }
+          // A worked day: the employee really came (a fingerprint, or the admin wrote « Présent » by hand).
+          if (away || !(pointed || remark.startsWith("present"))) return;
           stats.daysWorked += presentVal;
           stats.totalRetard += (row.retard || 0);
           stats.totalInfractions += (row.infraction || 0);
@@ -2521,9 +2535,12 @@ const resolvers: any = {
 
           if (row.clock_in && row.clock_out) {
             try {
+              // Several fingerprints in the day: each entry → exit is counted, as everywhere else.
+              const paired = row.updated ? null : pairedMinutes(row.punches);
               const [h1, m1] = row.clock_in.split(':').map(Number);
               const [h2, m2] = row.clock_out.split(':').map(Number);
-              if (!isNaN(h1) && !isNaN(m1) && !isNaN(h2) && !isNaN(m2)) {
+              if (paired !== null) stats.totalMins += paired;
+              else if (!isNaN(h1) && !isNaN(m1) && !isNaN(h2) && !isNaN(m2)) {
                 let diff = (h2 * 60 + m2) - (h1 * 60 + m1);
                 if (diff < 0) diff += 24 * 60; // Over midnight
                 stats.totalMins += diff;
@@ -2532,14 +2549,11 @@ const resolvers: any = {
           }
         });
 
-        const results = users.map((user: any) => {
-          const stats = statsMap.get(String(user.id)) || { totalMins: 0, daysWorked: 0, totalRetard: 0, onTimeDays: 0, totalInfractions: 0 };
+        const all = users.map((user: any) => {
+          const stats = statsMap.get(String(user.id)) || { totalMins: 0, daysWorked: 0, totalRetard: 0, onTimeDays: 0, totalInfractions: 0, absences: 0 };
           const totalHours = parseFloat((stats.totalMins / 60).toFixed(1));
           const avg = stats.daysWorked > 0 ? parseFloat((totalHours / stats.daysWorked).toFixed(1)) : 0;
-
-          // Performance Score: heavy weight on onTimeDays, extreme deduction for infractions and totalRetard
-          const punctualityScore = (stats.onTimeDays * 500) + (stats.daysWorked * 10) - (stats.totalRetard * 2) - (stats.totalInfractions * 50) + (totalHours);
-
+          const rate = stats.daysWorked > 0 ? stats.onTimeDays / stats.daysWorked : 0;
           return {
             user: { ...user, departement: user.departement },
             totalHours,
@@ -2547,11 +2561,21 @@ const resolvers: any = {
             avgHoursPerDay: avg,
             totalRetard: stats.totalRetard,
             onTimeDays: stats.onTimeDays,
-            punctualityScore
+            absences: stats.absences,
+            infractions: stats.totalInfractions,
+            punctualityScore: Math.round(rate * 1000) / 10
           };
-        })
-          .filter((r: any) => r.daysWorked > 0)
-          .sort((a: any, b: any) => b.punctualityScore - a.punctualityScore)
+        }).filter((r: any) => r.daysWorked > 0);
+
+        // Someone who came two days and was on time twice is not « best of the month »:
+        // only those who worked at least 60 % of the days of the most present employee are ranked.
+        const most = all.reduce((m: number, r: any) => Math.max(m, r.daysWorked), 0);
+        const results = all
+          .filter((r: any) => r.daysWorked >= most * 0.6)
+          // Best punctuality first; then fewer absences, less lateness, fewer fines, more days, more hours.
+          .sort((a: any, b: any) =>
+            b.punctualityScore - a.punctualityScore || a.absences - b.absences || a.totalRetard - b.totalRetard ||
+            a.infractions - b.infractions || b.daysWorked - a.daysWorked || b.totalHours - a.totalHours)
           .slice(0, 5);
 
         return results;

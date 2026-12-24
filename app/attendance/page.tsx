@@ -107,6 +107,7 @@ const GET_TOP_PERFORMERS = gql`
       avgHoursPerDay
       totalRetard
       onTimeDays
+      absences
     }
   }
 `
@@ -342,7 +343,8 @@ function AttendanceContent() {
       avgHoursPerDay: p.avgHoursPerDay || 0,
       totalRetard: p.totalRetard || 0,
       onTimeDays: p.onTimeDays || 0,
-      daysWorked: p.daysWorked || 0
+      daysWorked: p.daysWorked || 0,
+      absences: p.absences || 0
     }));
   }, [performersData]);
 
@@ -688,6 +690,7 @@ function AttendanceContent() {
                             )}>
                               <span>{performer.onTimeDays}/{performer.daysWorked} Jrs à l'heure</span>
                               <span className="opacity-70 mt-0.5">{performer.daysWorked > 0 ? Math.round((performer.onTimeDays / performer.daysWorked) * 100) : 0}% Ponctuel</span>
+                              {performer.absences > 0 && <span className="mt-0.5 text-red-600">{performer.absences} absence{performer.absences > 1 ? "s" : ""}</span>}
                             </div>
                           </div>
                         </div>
