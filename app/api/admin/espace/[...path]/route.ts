@@ -107,7 +107,7 @@ async function applyLeaveToPayroll(userId: number, username: string, days: strin
  * too, as a line corrected by hand (updated = TRUE), so both pages count the same days.
  * Back to « Automatique »: the line is given back to the calculation of the day.
  */
-const HAND_REMARK: Record<string, string> = { C: "Congé (rapport)", S: "Congé maladie (rapport)", R: "Repos", A: "Absent (rapport)", T: "Présent (rapport)" }
+const HAND_REMARK: Record<string, string> = { C: "Congé (rapport)", S: "Congé maladie (rapport)", R: "Repos", A: "Absent (rapport)", T: "Présent (rapport)", M: "Mise à pied (rapport)" }
 const HAND_REMARKS = Object.values(HAND_REMARK)
 async function applyHandDays(req: NextRequest, userId: number, changes: Record<string, string | null>) {
   const user = (await pool.query(`SELECT username FROM public.users WHERE id = $1`, [userId])).rows[0]
@@ -124,11 +124,12 @@ async function applyHandDays(req: NextRequest, userId: number, changes: Record<s
       // « Travail » on a day with real punches keeps the day's remark (lateness…); otherwise the hand remark explains the line.
       const remark = code === "T" && cur?.clock_in && !/absen/i.test(cur?.remarque || "") ? (cur?.remarque || null) : HAND_REMARK[code]
       await pool.query(
-        `INSERT INTO public."${table}" (user_id, username, date, present, retard, remarque, updated)
-         VALUES ($1, $2, $3, $4, 0, $5, TRUE)
+        `INSERT INTO public."${table}" (user_id, username, date, present, retard, remarque, updated, mise_a_pied)
+         VALUES ($1, $2, $3, $4, 0, $5, TRUE, CASE WHEN $7 THEN 1 ELSE 0 END)
          ON CONFLICT (user_id, date) DO UPDATE SET present = EXCLUDED.present, remarque = EXCLUDED.remarque, updated = TRUE,
-           retard = CASE WHEN $6 THEN public."${table}".retard ELSE 0 END`,
-        [userId, user.username, day, present, remark, code === "T"])
+           retard = CASE WHEN $6 THEN public."${table}".retard ELSE 0 END,
+           mise_a_pied = CASE WHEN $7 THEN 1 WHEN public."${table}".remarque = 'Mise à pied (rapport)' THEN 0 ELSE public."${table}".mise_a_pied END`,
+        [userId, user.username, day, present, remark, code === "T", code === "M"])
       // The automatic absence / lateness of that day no longer applies (an « Absence » keeps its own line).
       if (code !== "A") await pool.query(`DELETE FROM public.absents WHERE user_id = $1 AND date = $2 AND auto = TRUE`, [userId, day])
       if (code !== "T") await pool.query(`DELETE FROM public.retards WHERE user_id = $1 AND date::date = $2 AND auto = TRUE`, [userId, day])
@@ -138,7 +139,7 @@ async function applyHandDays(req: NextRequest, userId: number, changes: Record<s
     } else {
       // Back to automatic: only a line this calendar wrote is released.
       await pool.query(
-        `UPDATE public."${table}" SET updated = FALSE, present = 0, remarque = NULL WHERE user_id = $1 AND date = $2 AND remarque = ANY($3::text[])`,
+        `UPDATE public."${table}" SET updated = FALSE, present = 0, remarque = NULL, mise_a_pied = CASE WHEN remarque = 'Mise à pied (rapport)' THEN 0 ELSE mise_a_pied END WHERE user_id = $1 AND date = $2 AND remarque = ANY($3::text[])`,
         [userId, day, HAND_REMARKS]).catch(() => { })
       await pool.query(`UPDATE public."${table}" SET updated = FALSE WHERE user_id = $1 AND date = $2 AND updated = TRUE AND present = 1 AND remarque IS DISTINCT FROM 'Repos'`, [userId, day]).catch(() => { })
       if (day <= today) resync.push(day)
@@ -617,7 +618,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       if (!body.days || typeof body.days !== "object") return fail("Aucun jour choisi.")
       const manual = await saveDays(u.rows[0].id, month, body.days, admin.username)
       const changes: Record<string, string | null> = {}
-      for (const [d, c] of Object.entries(body.days as Record<string, any>)) if (d.slice(0, 7) === month) changes[d] = c && "TRACS".includes(String(c)) && String(c).length === 1 ? String(c) : null
+      for (const [d, c] of Object.entries(body.days as Record<string, any>)) if (d.slice(0, 7) === month) changes[d] = c && "TRACSM".includes(String(c)) && String(c).length === 1 ? String(c) : null
       await applyHandDays(req, u.rows[0].id, changes)
       return json({ ok: true, manual })
     }

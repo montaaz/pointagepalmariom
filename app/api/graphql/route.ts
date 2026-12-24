@@ -3121,7 +3121,7 @@ const resolvers: any = {
           if (handCode === 'C' || handCode === 'S') state = 'Congé';
           else if (handCode === 'R') state = 'Repos';
           else if (handCode === 'T') state = 'Présent';
-          else if (handCode === 'A') state = 'Absent';
+          else if (handCode === 'A' || handCode === 'M') state = 'Absent';
         }
 
         let workedHours = null;

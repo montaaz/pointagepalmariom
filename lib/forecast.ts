@@ -86,7 +86,7 @@ export async function saveAdjust(userId: number, month: string, input: { start?:
 }
 
 /**
- * Days corrected by hand in the calendar: T work, R rest, A absence, C leave, S sick leave; null gives the day back
+ * Days corrected by hand in the calendar: T work, R rest, A absence, C leave, S sick leave, M suspension (mise à pied, not paid); null gives the day back
  * to the automatic reading. It changes the forecast only, never the pointage itself.
  */
 export async function saveDays(userId: number, month: string, input: Record<string, string | null>, by: string) {
@@ -96,7 +96,7 @@ export async function saveDays(userId: number, month: string, input: Record<stri
   const days: Record<string, string> = { ...(cur.rows[0]?.days || {}) }
   for (const [date, code] of Object.entries(input || {})) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0, 7) !== month || Number(date.slice(8)) < 1 || Number(date.slice(8)) > n) continue
-    if (code && "TRACS".includes(code) && code.length === 1) days[date] = code; else delete days[date]
+    if (code && "TRACSM".includes(code) && code.length === 1) days[date] = code; else delete days[date]
   }
   await pool.query(
     `INSERT INTO public.pay_forecast_adjust (user_id, month, days, updated_by, updated_at) VALUES ($1, $2, $3::jsonb, $4, NOW())
@@ -155,7 +155,7 @@ export async function liveForecast(month: string, departments: string[] | null) 
   return { ...(await hit), version }
 }
 
-type Code = "T" | "P" | "E" | "R" | "r" | "C" | "S" | "N" | "J" | "A" | "-"
+type Code = "T" | "P" | "E" | "R" | "r" | "C" | "S" | "N" | "J" | "A" | "M" | "-"
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 const mondayOfIso = (day: string) => { const [y, m, d] = day.split("-").map(Number); return mondayIso(new Date(y, m - 1, d)) }
 
@@ -276,7 +276,7 @@ export async function forecast(month: string, departments: string[] | null) {
     const extra = Number(adj?.amount || 0)
     const gross = dayValue * paidDays
     const net = Math.max(0, gross - lateCut - cash.advances - cash.infractions + extra)
-    const t = { worked: count("T"), planned: count("P"), estimated: count("E"), restPaid: count("R"), restUnpaid: count("r"), leave: count("C"), sick: count("S"), unpaidLeave: count("N"), justified: count("J"), absent: count("A"), skipped: count("-") }
+    const t = { worked: count("T"), planned: count("P"), estimated: count("E"), restPaid: count("R"), restUnpaid: count("r"), leave: count("C"), sick: count("S"), unpaidLeave: count("N"), justified: count("J"), absent: count("A"), suspended: count("M"), skipped: count("-") }
     const notes: string[] = []
     if (extraDays) notes.push(`${Math.abs(extraDays)} jour${Math.abs(extraDays) > 1 ? "s" : ""} ${extraDays > 0 ? "ajouté" : "retiré"}${Math.abs(extraDays) > 1 ? "s" : ""} à la main dans le rapport.`)
     if (!salary) notes.push("Salaire non renseigné : aucun montant ne peut être calculé.")
@@ -285,6 +285,7 @@ export async function forecast(month: string, departments: string[] | null) {
     if (t.absent) notes.push(`${t.absent} absence${t.absent > 1 ? "s" : ""} non justifiée${t.absent > 1 ? "s" : ""} : ${round3(t.absent * dayValue).toFixed(3).replace(".", ",")} DT en moins.`)
     if (t.restUnpaid) notes.push(`${t.restUnpaid} jour${t.restUnpaid > 1 ? "s" : ""} de repos non payé${t.restUnpaid > 1 ? "s" : ""} (au-delà de ${rules.restPerWeek} par semaine, ou semaine sans travail).`)
     if (t.justified && !rules.justifiedPaid) notes.push(`${t.justified} absence${t.justified > 1 ? "s" : ""} justifiée${t.justified > 1 ? "s" : ""}, non payée${t.justified > 1 ? "s" : ""} selon la règle actuelle.`)
+    if (t.suspended) notes.push(`${t.suspended} jour${t.suspended > 1 ? "s" : ""} de mise à pied, non payé${t.suspended > 1 ? "s" : ""} : ${round3(t.suspended * dayValue).toFixed(3).replace(".", ",")} DT en moins.`)
     if (t.sick && !rules.sickPaid) notes.push(`${t.sick} jour${t.sick > 1 ? "s" : ""} de maladie non payé${t.sick > 1 ? "s" : ""} selon la règle actuelle.`)
     if (start && start > first) notes.push(`Compté à partir du ${start.split("-").reverse().join("/")}${adj?.start ? "" : " (date de création de l'employé)"}.`)
     if (t.skipped && !(start && start > first)) notes.push(`${t.skipped} jour${t.skipped > 1 ? "s" : ""} sans donnée de pointage, non compté${t.skipped > 1 ? "s" : ""}.`)

@@ -652,6 +652,7 @@ export async function monthView(user: { id: number }, month: string) {
       else if (h === "R") { status = "rest"; label = "Repos (saisi à la main)" }
       else if (h === "C") { status = "leave"; label = "Congé (saisi à la main)" }
       else if (h === "S") { status = "sick"; label = "Congé maladie (saisi à la main)" }
+      else if (h === "M") { status = "absent"; label = "Mise à pied" }
       else { status = "absent"; label = "Absent (saisi à la main)" }
     }
     else if (joined && key < joined && !cin && !(present > 0)) { status = "none"; label = "Avant son arrivée dans l'application" }
