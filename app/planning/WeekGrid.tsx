@@ -16,7 +16,7 @@ type Day = { shift: string; in: string | null; out: string | null }
 type Leave = { type: string; from: string; to: string; pending: boolean; hand?: boolean }
 type Row = { userId: number; name: string; department: string; days: Record<string, Day>; planned: boolean; leave?: Record<string, Leave> }
 type Preset = { in: string; out: string } | null
-type Plan = { week: string; current: string; first?: string; last: string; rows: Row[]; presets: { jour: Preset; nuit: Preset } }
+type Plan = { week: string; current: string; first?: string; last: string; posts?: { key: string; in: string; out: string; name: string }[]; rows: Row[]; presets: { jour: Preset; nuit: Preset } }
 type Kind = "jour" | "nuit" | "repos" | "vide"
 type Group = { key: string; team: string; post: string; rows: Row[] }
 const WORK: Kind[] = ["jour", "nuit"]
@@ -162,6 +162,9 @@ const CSS = `
 .pg-card h3{margin:0;font-size:17px;font-weight:800;color:var(--ink)}.pg-card p{margin:4px 0 14px;font-size:13px;color:var(--mut)}
 .pg-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pg-times label{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:#52695f}
+.pg-posts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.pg-posts button{display:flex;flex-direction:column;align-items:flex-start;padding:7px 12px;border-radius:12px;border:1px solid #c9dad1;background:#fff;font:inherit;font-size:12px;color:var(--ink);cursor:pointer}
+.pg-posts button b{font-size:13px}.pg-posts button.on{background:var(--g);border-color:var(--g);color:#fff}
 .pg-time{display:block;width:100%;height:44px;margin-top:5px;border:1px solid #c9dad1;border-radius:12px;padding:0 12px;font:inherit;font-size:16px;font-weight:700;color:var(--ink);outline:none}
 .pg-err{margin-top:10px;font-size:12.5px;font-weight:700;color:#a3271b}
 .pg-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
@@ -693,6 +696,11 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
               <label>Début<input className="pg-time" type="text" inputMode="numeric" placeholder="07:30" maxLength={5} value={custom.in} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setCustom({ ...custom, in: e.target.value, error: "" })} onKeyDown={(e) => e.key === "Enter" && applyCustom()} /></label>
               <label>Fin<input className="pg-time" type="text" inputMode="numeric" placeholder="19:30" maxLength={5} onFocus={(e) => e.target.select()} value={custom.out} onChange={(e) => setCustom({ ...custom, out: e.target.value, error: "" })} onKeyDown={(e) => e.key === "Enter" && applyCustom()} /></label>
             </div>
+            {!!plan.posts?.length && (
+              <div className="pg-posts" role="group" aria-label="Horaires de travail enregistrés">
+                {plan.posts.map((p) => <button key={p.key} type="button" className={custom.in === p.in && custom.out === p.out ? "on" : ""} onClick={() => setCustom({ in: p.in, out: p.out, error: "" })}><b>{p.name}</b>{p.in} – {p.out}</button>)}
+              </div>
+            )}
             {custom.error && <p className="pg-err" role="alert">{custom.error}</p>}
             <div className="pg-acts"><button className="pg-btn" onClick={() => setCustom(null)}>Fermer</button><button className="pg-btn pri" onClick={applyCustom}>Appliquer</button></div>
           </div>

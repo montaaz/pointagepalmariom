@@ -8,15 +8,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { BellRing, X, Plus, Pencil, Trash2, Sun, Moon, Clock, Users, Loader2, Check, CheckCheck, Search, Smartphone, BellOff } from "lucide-react"
 
-type Rule = { id: number; name: string; enabled: boolean; offset: number; shifts: "all" | "day" | "night"; title: string; body: string; target: "all" | "some"; userIds: number[] }
+type Rule = { id: number; name: string; enabled: boolean; offset: number; shifts: "all" | "day" | "night" | "posts"; posts: string[]; title: string; body: string; target: "all" | "some"; userIds: number[] }
 type Person = { id: number; name: string; department: string; off: boolean; phone: boolean; blocked: boolean }
+type Post = { key: string; in: string; out: string; name: string; id: number | null; people: number; night: boolean }
 type Draft = Omit<Rule, "id" | "offset"> & { id: number; when: "before" | "after"; minutes: string }
 
 const COLORS = ["#a3e635", "#38bdf8", "#f59e0b", "#f472b6", "#a78bfa", "#34d399", "#fb7185"]
 const post = (route: string, body: any) =>
   fetch(`/api/admin/espace/alerts/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ ok: false, message: "Le serveur ne répond pas." }))
 const whenText = (o: number) => `${Math.abs(o)} min ${o < 0 ? "avant" : "après"} le début du poste`
-const shiftText = { all: "Jour et nuit", day: "Postes de jour", night: "Postes de nuit" } as const
+const shiftText = { all: "Jour et nuit", day: "Postes de jour", night: "Postes de nuit", posts: "Choisir les horaires" } as const
 const sample = (t: string) => t.replace(/\{heure\}/gi, "08:00").replace(/\{nom\}/gi, "Sami").replace(/\{minutes\}/gi, "30")
 
 function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -32,12 +33,14 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState("")
+  const [posts, setPosts] = useState<Post[]>([])
+  const [newPost, setNewPost] = useState<{ name: string; in: string; out: string } | null>(null)
 
   const load = useCallback(async () => {
     const d = await fetch("/api/admin/espace/alerts", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
     setLoading(false)
     if (!d?.ok) return setMsg({ ok: false, text: d?.message || "Les alertes ne peuvent pas être lues." })
-    setRules(d.rules); setPeople(d.people); setCanEdit(!!d.canEdit)
+    setRules(d.rules); setPeople(d.people); setPosts(d.posts || []); setCanEdit(!!d.canEdit)
   }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => {
@@ -73,9 +76,23 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
     const r = await post("delete", { id: rule.id })
     if (r.ok) { setRules(rules.filter((x) => x.id !== rule.id)); setMsg({ ok: true, text: "Alerte supprimée." }) } else setMsg({ ok: false, text: r.message || "Suppression refusée." })
   }
+  const postLabel = (key: string) => { const p = posts.find((x) => x.key === key); return p?.name ? `${p.name} (${key.replace("-", " – ")})` : key.replace("-", " – ") }
+  const addPost = async () => {
+    if (!newPost) return
+    setBusy(true)
+    const r = await post("post", newPost)
+    setBusy(false)
+    if (!r.ok) return setMsg({ ok: false, text: r.message || "Enregistrement refusé." })
+    setPosts(r.posts); setNewPost(null); setMsg({ ok: true, text: "Horaire enregistré." })
+  }
+  const removePost = async (p: Post) => {
+    if (!p.id || !window.confirm(`Supprimer l'horaire « ${p.name} » ? Le planning des employés ne change pas.`)) return
+    const r = await post("post/delete", { id: p.id })
+    if (r.ok) { setPosts(r.posts); setMsg({ ok: true, text: "Horaire supprimé." }) } else setMsg({ ok: false, text: r.message || "Suppression refusée." })
+  }
   const open = (rule?: Rule) => setDraft(rule
     ? { ...rule, when: rule.offset < 0 ? "before" : "after", minutes: String(Math.abs(rule.offset)) }
-    : { id: 0, name: "", enabled: true, when: "before", minutes: "30", shifts: "all", title: "Votre poste commence bientôt", body: "Bonjour {nom}, votre poste commence à {heure}. Pensez à pointer en arrivant.", target: "all", userIds: [] })
+    : { id: 0, name: "", enabled: true, when: "before", minutes: "30", shifts: "all", posts: [], title: "Votre poste commence bientôt", body: "Bonjour {nom}, votre poste commence à {heure}. Pensez à pointer en arrivant.", target: "all", userIds: [] })
   const save = async () => {
     if (!draft) return
     const m = Math.round(Number(draft.minutes))
@@ -121,7 +138,7 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
                       <small>{whenText(r.offset)}</small>
                       <p>« {r.title} » — {r.body}</p>
                       <div className="al-tags">
-                        <i>{r.shifts === "night" ? <Moon /> : <Sun />}{shiftText[r.shifts]}</i>
+                        <i>{r.shifts === "night" ? <Moon /> : r.shifts === "posts" ? <Clock /> : <Sun />}{r.shifts === "posts" ? r.posts.map(postLabel).join(" · ") : shiftText[r.shifts]}</i>
                         <i><Users />{r.target === "all" ? "Tous les employés" : `${r.userIds.length} employé${r.userIds.length > 1 ? "s" : ""} choisi${r.userIds.length > 1 ? "s" : ""}`}</i>
                       </div>
                     </div>
@@ -130,6 +147,30 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
                       {canEdit && <div><button type="button" onClick={() => open(r)} aria-label="Modifier" title="Modifier"><Pencil /></button><button type="button" className="del" onClick={() => remove(r)} aria-label="Supprimer" title="Supprimer"><Trash2 /></button></div>}
                     </div>
                   </article>
+                ))}
+              </div>
+            </section>
+            <section>
+              <div className="al-sec"><h3>Horaires de travail</h3>{canEdit && <button type="button" className="al-add ghost" onClick={() => setNewPost({ name: "", in: "08:00", out: "16:00" })}><Plus />Ajouter un horaire</button>}</div>
+              <p className="al-hint">Les horaires utilisés dans le planning apparaissent ici tout seuls. Donnez-leur un nom, ou ajoutez les vôtres : ils servent à choisir pour quels postes une alerte part, et se retrouvent dans « Horaires » du planning.</p>
+              {newPost && (
+                <form className="al-np" onSubmit={(e) => { e.preventDefault(); addPost() }}>
+                  <label>Nom<input value={newPost.name} maxLength={40} autoFocus placeholder="Ménage matin" onChange={(e) => setNewPost({ ...newPost, name: e.target.value })} /></label>
+                  <label>Début<input value={newPost.in} maxLength={5} inputMode="numeric" placeholder="06:00" onChange={(e) => setNewPost({ ...newPost, in: e.target.value })} /></label>
+                  <label>Fin<input value={newPost.out} maxLength={5} inputMode="numeric" placeholder="14:00" onChange={(e) => setNewPost({ ...newPost, out: e.target.value })} /></label>
+                  <button type="submit" className="al-add" disabled={busy}><Check />Enregistrer</button>
+                  <button type="button" className="al-add ghost" onClick={() => setNewPost(null)}>Annuler</button>
+                </form>
+              )}
+              {!posts.length && <p className="al-empty">Aucun horaire pour l'instant.</p>}
+              <div className="al-posts">
+                {posts.map((p) => (
+                  <div key={p.key} className={`al-post${p.night ? " night" : ""}`}>
+                    {p.night ? <Moon /> : <Sun />}
+                    <div><b>{p.in} – {p.out}</b><small>{p.name || "Sans nom"} · {p.people} employé{p.people > 1 ? "s" : ""} cette semaine</small></div>
+                    {canEdit && !p.id && <button type="button" onClick={() => setNewPost({ name: "", in: p.in, out: p.out })} aria-label="Nommer cet horaire" title="Donner un nom"><Pencil /></button>}
+                    {canEdit && p.id && <button type="button" className="del" onClick={() => removePost(p)} aria-label="Supprimer cet horaire" title="Supprimer"><Trash2 /></button>}
+                  </div>
                 ))}
               </div>
             </section>
@@ -181,9 +222,15 @@ export function AlertsPanel({ onClose }: { onClose: () => void }) {
             <p className="al-ex">Exemple : poste à 08:00 → alerte à {(() => { const m = Math.round(Number(draft.minutes)) || 0, t = (480 + (draft.when === "before" ? -m : m) + 1440) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}` })()}{draft.when === "after" ? ", seulement s'il n'a pas pointé" : ""}.</p>
             <div className="al-f">Postes concernés
               <div className="al-seg">
-                {(["all", "day", "night"] as const).map((k) => <button key={k} type="button" className={draft.shifts === k ? "on" : ""} onClick={() => setDraft({ ...draft, shifts: k })}>{k === "night" ? <Moon /> : k === "day" ? <Sun /> : null}{shiftText[k]}</button>)}
+                {(["all", "day", "night", "posts"] as const).map((k) => <button key={k} type="button" className={draft.shifts === k ? "on" : ""} onClick={() => setDraft({ ...draft, shifts: k })}>{k === "night" ? <Moon /> : k === "day" ? <Sun /> : k === "posts" ? <Clock /> : null}{shiftText[k]}{k === "posts" && draft.shifts === "posts" ? ` (${draft.posts.length})` : ""}</button>)}
               </div>
             </div>
+            {draft.shifts === "posts" && (
+              <div className="al-pick"><div><div>
+                {posts.map((p) => { const on = draft.posts.includes(p.key); return <button key={p.key} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => setDraft({ ...draft, posts: on ? draft.posts.filter((k) => k !== p.key) : [...draft.posts, p.key] })}>{on && <Check />}{p.name ? `${p.name} · ` : ""}{p.in} – {p.out}</button> })}
+                {!posts.length && <span>Aucun horaire : ajoutez-en dans « Horaires de travail ».</span>}
+              </div></div></div>
+            )}
             <label>Titre<input value={draft.title} maxLength={60} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
             <label>Texte<textarea value={draft.body} maxLength={240} rows={3} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>
             <p className="al-ex">Écrivez <code>{"{heure}"}</code> pour l'heure du poste et <code>{"{nom}"}</code> pour le nom de l'employé.</p>
@@ -242,6 +289,21 @@ const CSS = `
 .al-sec h3{margin:0;font-size:17px;font-weight:800;color:#fff}
 .al-add{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;border:0;background:#bef264;color:#0d2417;font-weight:800;font-size:13px;cursor:pointer}
 .al-add:hover{background:#d9f99d}
+.al-add.ghost{background:rgba(255,255,255,.08);color:#eaf5ee;border:1px solid rgba(255,255,255,.18)}.al-add.ghost:hover{background:rgba(255,255,255,.16)}
+.al-add:disabled{opacity:.6}
+.al-np{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:14px;margin-bottom:12px;border-radius:18px;border:1px solid rgba(255,255,255,.14);background:rgba(4,18,12,.55)}
+.al-np label{display:grid;gap:5px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#bef264;flex:1;min-width:110px}
+.al-np label:first-child{flex:2;min-width:180px}
+.al-np input{height:42px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;padding:0 12px;font-size:15px;font-family:inherit;width:100%}
+.al-np input::placeholder{color:#8aa698}
+.al-posts{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.al-post{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;border:1px solid rgba(255,255,255,.12);background:rgba(4,18,12,.55)}
+.al-post>svg{width:20px;height:20px;color:#fbbf24}.al-post.night>svg{color:#a5b4fc}
+.al-post div{flex:1;min-width:0}.al-post b{display:block;font-size:15px;color:#fff;font-variant-numeric:tabular-nums}
+.al-post small{display:block;font-size:12px;color:#a9c4b4;line-height:1.35}
+.al-post button{flex:none;width:32px;height:32px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7e8dd;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.al-post button:hover{background:rgba(255,255,255,.14)}.al-post button.del:hover{background:rgba(248,113,113,.25);color:#fecaca}
+.al-pick span{font-size:13px;color:#4d665d}
 .al-empty,.al-hint{font-size:13px;color:#a9c4b4;margin:0 0 12px;line-height:1.5}
 .al-hint svg{width:13px;height:13px;display:inline;vertical-align:-2px}
 .al-rules{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}

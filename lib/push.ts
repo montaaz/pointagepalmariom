@@ -15,7 +15,7 @@
  */
 import webpush from "web-push"
 import createPool from "./db"
-import { alertRules, alertText } from "./alerts"
+import { alertRules, alertText, hhmm } from "./alerts"
 
 const pool = createPool()
 const VAPID_KEY = "web_push_vapid"
@@ -245,9 +245,11 @@ async function pushLateReminders() {
       if (!shift || shift === "repos" || start === null) continue
       u.start = start
       const night = start >= 12 * 60 && end !== null && end <= start
+      const post = `${hhmm(u.start_at)}-${hhmm(u.end_at)}`
       for (const rule of rules) {
         if (rule.shifts === "day" && night) continue
         if (rule.shifts === "night" && !night) continue
+        if (rule.shifts === "posts" && !rule.posts.includes(post)) continue
         if (rule.target === "some" && !rule.userIds.includes(Number(u.id))) continue
         const at = start + rule.offset
         if (now >= at && now <= at + ALERT_WINDOW) due.push({ u, rule })

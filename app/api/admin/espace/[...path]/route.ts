@@ -11,7 +11,7 @@ import {
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
 import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays, getRules } from "@/lib/forecast"
-import { alertRules, alertPeople, saveAlertRule, toggleAlertRule, deleteAlertRule, setAlertsOff, ALERT_LIMITS } from "@/lib/alerts"
+import { alertRules, alertPeople, saveAlertRule, toggleAlertRule, deleteAlertRule, setAlertsOff, workPosts, saveWorkPost, deleteWorkPost, ALERT_LIMITS } from "@/lib/alerts"
 import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, firstKeptWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
 
 export const dynamic = "force-dynamic"
@@ -180,7 +180,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       const b = await leaveBalance(r)
       return json({ ok: true, perMonth: await monthlyLeave(), balance: b })
     }
-    if (route === "alerts") return json({ ok: true, rules: await alertRules(), people: await alertPeople(admin.departments), limits: ALERT_LIMITS, canEdit: admin.role === "admin" })
+    if (route === "alerts") return json({ ok: true, rules: await alertRules(), people: await alertPeople(admin.departments), posts: await workPosts(), limits: ALERT_LIMITS, canEdit: admin.role === "admin" })
     if (route === "pointage/rules") return json({ ok: true, rules: await getPointageRules(), defaults: DEFAULT_POINTAGE_RULES, canEdit: admin.role === "admin" })
     if (route === "forecast") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
@@ -239,7 +239,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
         return xlsx(await weekWorkbook(week, admin.departments, team), `planning-${team ? `${team.normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-` : ""}${week}.xlsx`)
       }
       const plan = await weekPlan(week, admin.departments)
-      return json({ ok: true, week, current: now, first, last: addDays(now, 7 * 12), ...plan })
+      return json({ ok: true, week, current: now, first, last: addDays(now, 7 * 12), ...plan, posts: (await workPosts().catch(() => [])).filter((p) => p.id) })
     }
     if (route === "planning") {
       await applyDueWeeks()
@@ -337,6 +337,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const ids = (Array.isArray(body.userIds) ? body.userIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 2000)
       if (!ids.length) return fail("Aucun employé choisi.")
       return json({ ok: true, changed: await setAlertsOff(ids, body.off === true, admin.departments) })
+    }
+    if (route === "alerts/post" || route === "alerts/post/delete") {
+      if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
+      if (route === "alerts/post") {
+        const saved = await saveWorkPost(body)
+        return "error" in saved ? fail(saved.error) : json({ ok: true, posts: await workPosts() })
+      }
+      const id = Number(body.id)
+      if (!Number.isInteger(id) || id <= 0 || !(await deleteWorkPost(id))) return fail("Cet horaire n'existe plus.", 404)
+      return json({ ok: true, posts: await workPosts() })
     }
     if (route === "alerts/rule" || route === "alerts/toggle" || route === "alerts/delete") {
       if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
