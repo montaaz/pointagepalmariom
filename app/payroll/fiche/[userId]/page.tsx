@@ -27,7 +27,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { ChevronLeft, FileText, Printer, Save, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Wallet, CheckCircle, XCircle, Loader2, RotateCcw, Clock, Edit2, History, Lock, Unlock } from "lucide-react"
 import { useState, useMemo, useEffect, Fragment } from "react"
-import { pairedMinutes, punchSessions, parsePunches } from "@/lib/punch-time"
+import { pairedMinutes, passList } from "@/lib/punch-time"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, getDaysInMonth } from "date-fns"
@@ -620,8 +620,7 @@ export default function UserFichePage() {
     // Several fingerprints that pair up (entrée 1, sortie 1, entrée 2, sortie 2…): one group of columns per passage.
     const passesOf = (r: any) => {
         if (isCoupureMode || r.updated || !(parseFloat(r.present || 0) > 0) || !r.clock_in || !r.clock_out) return null
-        const sp = punchSessions(parsePunches(r.punches))
-        return sp.paired && sp.sessions.length > 1 && sp.sessions.length <= 4 ? sp.sessions : null
+        return passList(r.punches)
     }
     const passCols: number = isCoupureMode ? 1 : Math.max(1, ...(payroll || []).map((r: any) => passesOf(r)?.length || 1))
     const passIdx = Array.from({ length: passCols }, (_, i) => i)
@@ -875,8 +874,8 @@ export default function UserFichePage() {
                                                             const x = passes ? passes[i] : null
                                                             const one = !passes && i === 0 && shown
                                                             const tin = x ? x.in : one && r.clock_in ? r.clock_in : "-"
-                                                            const tout = x ? x.out : one && r.clock_out ? r.clock_out : "-"
-                                                            const dur = x ? formatDuration(x.mins) : one && r.clock_in && r.clock_out ? formatDuration(computeWorkMinutes(r)) : "-"
+                                                            const tout = x ? (x.out || "-") : one && r.clock_out ? r.clock_out : "-"
+                                                            const dur = x ? (x.mins >= 0 ? formatDuration(x.mins) : "-") : one && r.clock_in && r.clock_out ? formatDuration(computeWorkMinutes(r)) : "-"
                                                             return (
                                                                 <Fragment key={i}>
                                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono whitespace-nowrap">{tin}</td>

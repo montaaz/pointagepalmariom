@@ -6,7 +6,7 @@
  */
 import { Fragment, type ReactNode } from "react"
 import { ChevronDown, ChevronUp, LogIn, LogOut, Fingerprint } from "lucide-react"
-import { passages, punchSessions, parsePunches, fmtMins } from "@/lib/punch-time"
+import { passages, punchSessions, parsePunches, passList, fmtMins } from "@/lib/punch-time"
 
 /** true when the day has more than two fingerprints (after the double taps are merged). */
 export const hasManyPunches = (punches: any) => passages(parsePunches(punches)).length > 2
@@ -55,11 +55,13 @@ export function PunchDetails({ punches }: { punches: any }) {
 /** Entry/exit pairs of a day when its fingerprints pair up into more than one passage (4, 6 or 8 fingerprints); null otherwise. */
 export function dayPasses(p: { punches?: any; clockIn?: any; clockOut?: any; p1_in?: any }) {
   if (!p || p.p1_in) return null
-  const sp = punchSessions(parsePunches(p.punches))
-  if (!sp.paired || sp.sessions.length < 2 || sp.sessions.length > 4) return null
+  const list = passList(p.punches)
+  if (!list) return null
   // A day corrected by hand keeps its own entry and exit: the fingerprints no longer describe it.
-  if (String(p.clockIn || "").slice(0, 5) !== sp.sessions[0].in || String(p.clockOut || "").slice(0, 5) !== sp.sessions[sp.sessions.length - 1].out) return null
-  return sp.sessions
+  const last = list[list.length - 1], end = String(p.clockOut || "").slice(0, 5)
+  if (String(p.clockIn || "").slice(0, 5) !== list[0].in) return null
+  if (/^\d/.test(end) && end !== (last.out || last.in)) return null
+  return list
 }
 
 /** Number of « Entrée / Sortie » column groups a list needs (1 = the usual two columns). */
@@ -85,8 +87,8 @@ export function PassCells({ cols, showDur, passes, first, second, total, classNa
     return (
       <Fragment key={i}>
         <td className={className}>{x ? <div className={timeClass}>{x.in}</div> : i === 0 && !passes ? first : dash}</td>
-        <td className={className}>{x ? <div className={timeClass}>{x.out}</div> : i === 0 && !passes ? second : dash}</td>
-        {showDur && <td className={className}>{x ? <span className="whitespace-nowrap text-sm font-bold text-[#1f6f54]">{fmtMins(x.mins)}</span> : i === 0 && !passes && total ? <span className="whitespace-nowrap text-sm font-bold text-[#1f6f54]">{total}</span> : dash}</td>}
+        <td className={className}>{x ? (x.out ? <div className={timeClass}>{x.out}</div> : dash) : i === 0 && !passes ? second : dash}</td>
+        {showDur && <td className={className}>{x ? (x.mins >= 0 ? <span className="whitespace-nowrap text-sm font-bold text-[#1f6f54]">{fmtMins(x.mins)}</span> : dash) : i === 0 && !passes && total ? <span className="whitespace-nowrap text-sm font-bold text-[#1f6f54]">{total}</span> : dash}</td>}
       </Fragment>
     )
   })}</>
@@ -102,8 +104,8 @@ export function PassList({ passes, showDur }: { passes: { in: string; out: strin
       {passes.map((x, i) => (
         <div key={i} className={`grid ${showDur ? "grid-cols-3" : "grid-cols-2"} border-t border-[#b9cfc4]/30`}>
           <span className="p-1.5 font-mono font-black text-[#12332a]"><span className="mr-1 font-sans text-[8px] text-[#4d665d]">{i + 1}</span>{x.in}</span>
-          <span className="p-1.5 font-mono font-black text-[#12332a]">{x.out}</span>
-          {showDur && <span className="p-1.5 font-bold text-[#1f6f54]">{fmtMins(x.mins)}</span>}
+          <span className="p-1.5 font-mono font-black text-[#12332a]">{x.out || "-"}</span>
+          {showDur && <span className="p-1.5 font-bold text-[#1f6f54]">{x.mins >= 0 ? fmtMins(x.mins) : "-"}</span>}
         </div>
       ))}
     </div>

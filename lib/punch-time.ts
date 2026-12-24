@@ -42,6 +42,19 @@ export function punchSessions(times: string[]): { sessions: PunchSession[]; pair
   return { sessions: [{ in: a.time, out: b.time, mins: b.at - a.at }], paired: false, count: p.length }
 }
 
+/**
+ * What a day with three fingerprints or more shows: entrée 1 → sortie 1, entrée 2 → sortie 2…
+ * With an odd number the last one is an entry without its exit yet (out "" and mins -1).
+ * null for one or two fingerprints, or more than eight.
+ */
+export function passList(times: any): PunchSession[] | null {
+  const p = passages(parsePunches(times))
+  if (p.length < 3 || p.length > 8) return null
+  const list: PunchSession[] = []
+  for (let i = 0; i < p.length; i += 2) list.push(p[i + 1] ? { in: p[i].time, out: p[i + 1].time, mins: p[i + 1].at - p[i].at } : { in: p[i].time, out: "", mins: -1 })
+  return list
+}
+
 /** Minutes worked from the fingerprints when they pair up (4, 6…); null when first → last is all that can be said. */
 export function pairedMinutes(times: any): number | null {
   const r = punchSessions(parsePunches(times))
