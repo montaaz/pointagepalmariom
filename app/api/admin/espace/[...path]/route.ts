@@ -11,6 +11,7 @@ import {
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
 import { pushToEmployee } from "@/lib/push"
 import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays, getRules } from "@/lib/forecast"
+import { alertRules, alertPeople, saveAlertRule, toggleAlertRule, deleteAlertRule, setAlertsOff, ALERT_LIMITS } from "@/lib/alerts"
 import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, firstKeptWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
 
 export const dynamic = "force-dynamic"
@@ -179,6 +180,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       const b = await leaveBalance(r)
       return json({ ok: true, perMonth: await monthlyLeave(), balance: b })
     }
+    if (route === "alerts") return json({ ok: true, rules: await alertRules(), people: await alertPeople(admin.departments), limits: ALERT_LIMITS, canEdit: admin.role === "admin" })
     if (route === "pointage/rules") return json({ ok: true, rules: await getPointageRules(), defaults: DEFAULT_POINTAGE_RULES, canEdit: admin.role === "admin" })
     if (route === "forecast") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
@@ -328,6 +330,25 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
     const admin = await currentAdmin()
     if (!admin) return fail("Reconnectez-vous pour continuer.", 401)
     if (await pageClosed(admin, route, true)) return fail("Cette page n'est pas ouverte à ce compte.", 403)
+
+    // ── Alertes (Employés → Alertes) ──
+    if (route === "alerts/people") {
+      // The switch of each employee: a manager may use it for their own teams.
+      const ids = (Array.isArray(body.userIds) ? body.userIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 2000)
+      if (!ids.length) return fail("Aucun employé choisi.")
+      return json({ ok: true, changed: await setAlertsOff(ids, body.off === true, admin.departments) })
+    }
+    if (route === "alerts/rule" || route === "alerts/toggle" || route === "alerts/delete") {
+      if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
+      if (route === "alerts/rule") {
+        const saved = await saveAlertRule(body, admin.username)
+        return "error" in saved ? fail(saved.error) : json({ ok: true, rule: saved.rule })
+      }
+      const id = Number(body.id)
+      if (!Number.isInteger(id) || id <= 0) return fail("Alerte introuvable.", 404)
+      const n = route === "alerts/toggle" ? await toggleAlertRule(id, body.enabled === true) : await deleteAlertRule(id)
+      return n ? json({ ok: true }) : fail("Cette alerte n'existe plus.", 404)
+    }
 
     const userId = Number(body.userId)
     const needUser = async () => {

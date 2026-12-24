@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleBadge } from "@/components/role-badge"
+import { AlertsPanel } from "./Alerts"
+import { BellRing } from "lucide-react"
 import { Search, UserPlus, Mail, Eye, Edit, X, Phone, CreditCard, Check, ChevronsUpDown, DollarSign, Camera, Upload, Trash2, AlertTriangle, Loader2, Clock, Fingerprint, Users, Building2, ShieldCheck, Lock, LayoutGrid, Rows3, CalendarDays, Copy, Network, ChevronLeft, ChevronRight, Palmtree } from "lucide-react"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useState, useMemo, useEffect, useRef, Suspense } from "react"
@@ -721,6 +723,7 @@ function EmployeesContent() {
   const [localBlocking, setLocalBlocking] = useState<Record<string, boolean>>({})
   const [view, setViewState] = useState<"cards" | "list" | "team">("cards")
   useEffect(() => { const v = localStorage.getItem("bey_employees_view"); if (v === "list" || v === "team") setViewState(v) }, [])
+  const [alertsOpen, setAlertsOpen] = useState(false)
   const setView = (v: "cards" | "list" | "team") => { setViewState(v); localStorage.setItem("bey_employees_view", v) }
 
   // Multiple selection → one team for all (every view).
@@ -821,6 +824,7 @@ function EmployeesContent() {
               <option value="without">Sans CNSS</option>
             </NiceSelect>
             <span className="em-count"><b>{filteredEmployees.length}</b> {filteredEmployees.length > 1 ? "affichés" : "affiché"}</span>
+            <button type="button" className="em-alert" onClick={() => setAlertsOpen(true)} title="Régler les alertes envoyées aux employés"><BellRing />Alertes</button>
             <div className="em-view" role="group" aria-label="Affichage">
               <button type="button" className={view === "cards" ? "on" : ""} onClick={() => setView("cards")} title="Cartes" aria-label="Afficher en cartes" aria-pressed={view === "cards"}><LayoutGrid /></button>
               <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")} title="Liste" aria-label="Afficher en liste" aria-pressed={view === "list"}><Rows3 /></button>
@@ -942,6 +946,7 @@ function EmployeesContent() {
           )}
         </div>
       </main>
+      {alertsOpen && <AlertsPanel onClose={() => setAlertsOpen(false)} />}
 
       {/* Add/Edit Dialog */}
       <Dialog
@@ -1681,6 +1686,8 @@ const EM_CSS = `
 .em-chips button b{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#eaf6ef;color:#0a6a45;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .em-chips button.on{border-color:#0a4a32;background:linear-gradient(135deg,#0a4a32,#0f7a50);color:#fff;box-shadow:0 12px 22px -14px rgba(10,74,50,.95),inset 0 1px 0 rgba(255,255,255,.16)}
 .em-chips button.on b{background:#e9c877;color:#3d2f05}
+.em-alert{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-radius:14px;border:0;background:linear-gradient(155deg,#0f7a50,#052a1c);color:#e9c877;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 8px 16px -10px rgba(5,42,28,.9)}
+.em-alert svg{width:18px;height:18px}.em-alert:hover{filter:brightness(1.12)}
 .em-view{display:inline-flex;padding:4px;border-radius:14px;background:#e6f3ec;border:1px solid #cfe3d8}
 .em-view button{width:40px;height:38px;border:0;border-radius:10px;background:none;color:#4d665d;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .em-view button svg{width:18px;height:18px}
