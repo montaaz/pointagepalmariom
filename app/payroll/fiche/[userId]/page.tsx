@@ -617,6 +617,14 @@ export default function UserFichePage() {
     if (!user) return <div className="p-10 text-[#1f6f54]">Employé introuvable</div>
 
     const isCoupureMode = user.is_coupure;
+    // Several fingerprints that pair up (entrée 1, sortie 1, entrée 2, sortie 2…): one group of columns per passage.
+    const passesOf = (r: any) => {
+        if (isCoupureMode || r.updated || !(parseFloat(r.present || 0) > 0) || !r.clock_in || !r.clock_out) return null
+        const sp = punchSessions(parsePunches(r.punches))
+        return sp.paired && sp.sessions.length > 1 && sp.sessions.length <= 4 ? sp.sessions : null
+    }
+    const passCols: number = isCoupureMode ? 1 : Math.max(1, ...(payroll || []).map((r: any) => passesOf(r)?.length || 1))
+    const passIdx = Array.from({ length: passCols }, (_, i) => i)
 
     return (
         <div className="flex min-h-screen flex-col bg-[#f4f8f5] lg:flex-row print:block">
@@ -809,14 +817,20 @@ export default function UserFichePage() {
 
                             <p className="text-[10px] text-[#1f6f54]/60 italic mb-1 sm:hidden print:hidden">← Glissez pour voir toutes les colonnes →</p>
                             <div className="table-container overflow-x-auto print:overflow-visible -mx-3 sm:mx-0 px-3 sm:px-0">
-                                <table className="w-full min-w-[760px] border-collapse border border-[#12332a] print:min-w-0 print:text-[7pt] print:table-auto">
+                                <table style={passCols > 1 ? { minWidth: 760 + (passCols * 3 - 2) * 62 } : undefined} className="w-full min-w-[760px] border-collapse border border-[#12332a] print:min-w-0 print:text-[7pt] print:table-auto">
                                     <thead>
                                         <tr className="bg-[#f4f8f5]">
                                             <th className="border border-[#12332a] p-2 print:p-0.5 text-xs font-bold uppercase text-left w-24 print:w-[10%]">Date</th>
                                             <th className="border border-[#12332a] p-2 print:p-0.5 text-xs font-bold uppercase text-center w-12 print:w-[4%]">PRÉS.</th>
                                             <th className="border border-[#12332a] p-2 print:p-0.5 text-xs font-bold uppercase text-center w-12 print:w-[5%]">RET.</th>
                                             {!isCoupureMode ? (
-                                                <>
+                                                passCols > 1 ? passIdx.map(i => (
+                                                    <Fragment key={i}>
+                                                        <th className="border border-[#12332a] p-1 print:p-0.5 text-[10px] print:text-[6pt] font-bold uppercase text-center whitespace-nowrap">Entrée {i + 1}</th>
+                                                        <th className="border border-[#12332a] p-1 print:p-0.5 text-[10px] print:text-[6pt] font-bold uppercase text-center whitespace-nowrap">Sortie {i + 1}</th>
+                                                        <th className="border border-[#12332a] bg-[#e6f0ea] p-1 print:p-0.5 text-[10px] print:text-[6pt] font-bold uppercase text-center whitespace-nowrap">Durée {i + 1}</th>
+                                                    </Fragment>
+                                                )) : <>
                                                     <th className="border border-[#12332a] p-2 print:p-0.5 text-xs font-bold uppercase text-center w-16 print:w-[8%]">ENTRÉE</th>
                                                     <th className="border border-[#12332a] p-2 print:p-0.5 text-xs font-bold uppercase text-center w-16 print:w-[8%]">SORTIE</th>
                                                 </>
@@ -840,9 +854,8 @@ export default function UserFichePage() {
                                     <tbody>
                                         {payroll.map((r: any) => {
                                             const date = new Date(r.date);
-                                            // Several fingerprints that pair up (entrée 1, sortie 1, entrée 2, sortie 2…): each passage is written in the line itself.
-                                            const split = !isCoupureMode && !r.updated && parseFloat(r.present || 0) > 0 && r.clock_in && r.clock_out ? punchSessions(parsePunches(r.punches)) : null
-                                            const passes = split && split.paired && split.sessions.length > 1 ? split.sessions : null
+                                            const passes = passesOf(r)
+                                            const shown = parseFloat(r.present || 0) > 0
                                             return (
                                               <Fragment key={r.id}>
                                                 <tr id={`fiche-row-${r.date}`} onClick={() => !stats.isPaid && startEdit(r)} className={cn(
@@ -858,11 +871,22 @@ export default function UserFichePage() {
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold">{parseFloat(r.present || 0)}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center text-red-600 font-bold">{r.retard > 0 ? formatDuration(r.retard) : "-"}</td>
                                                     {!isCoupureMode ? (
-                                                        <>
-                                                            {/* Show ENTRÉE/SORTIE for present days (each time shown if it exists).
-                                                                On absent days a stray punch is hidden to keep it clean. */}
-                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{passes ? passes.map((x, i) => <span key={i} className="block whitespace-nowrap leading-snug"><span className="mr-1 font-sans text-[8px] print:text-[5.5pt] font-bold text-[#4d665d]">E{i + 1}</span>{x.in}</span>) : (parseFloat(r.present || 0) > 0 && r.clock_in) ? r.clock_in : "-"}</td>
-                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{passes ? passes.map((x, i) => <span key={i} className="block whitespace-nowrap leading-snug"><span className="mr-1 font-sans text-[8px] print:text-[5.5pt] font-bold text-[#4d665d]">S{i + 1}</span>{x.out}</span>) : (parseFloat(r.present || 0) > 0 && r.clock_out) ? r.clock_out : "-"}</td>
+                                                        passCols > 1 ? passIdx.map(i => {
+                                                            const x = passes ? passes[i] : null
+                                                            const one = !passes && i === 0 && shown
+                                                            const tin = x ? x.in : one && r.clock_in ? r.clock_in : "-"
+                                                            const tout = x ? x.out : one && r.clock_out ? r.clock_out : "-"
+                                                            const dur = x ? formatDuration(x.mins) : one && r.clock_in && r.clock_out ? formatDuration(computeWorkMinutes(r)) : "-"
+                                                            return (
+                                                                <Fragment key={i}>
+                                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono whitespace-nowrap">{tin}</td>
+                                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono whitespace-nowrap">{tout}</td>
+                                                                    <td className="border border-[#12332a] bg-[#f4f8f5] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-semibold text-[#4d665d] whitespace-nowrap">{dur}</td>
+                                                                </Fragment>
+                                                            )
+                                                        }) : <>
+                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{shown && r.clock_in ? r.clock_in : "-"}</td>
+                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{shown && r.clock_out ? r.clock_out : "-"}</td>
                                                         </>
                                                     ) : (
                                                         <>
@@ -872,7 +896,7 @@ export default function UserFichePage() {
                                                             <td className="border border-[#12332a] p-1 print:p-0.5 text-[8px] print:text-[6.5pt] text-center font-mono">{r.p2_out || "-"}</td>
                                                         </>
                                                     )}
-                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54]">{passes ? <>{passes.map((x, i) => <span key={i} className="block whitespace-nowrap font-semibold leading-snug text-[#4d665d]">{formatDuration(x.mins)}</span>)}<span className="mt-0.5 block whitespace-nowrap border-t border-[#12332a]/40 pt-0.5">= {formatDuration(computeWorkMinutes(r))}</span></> : formatDuration(computeWorkMinutes(r))}</td>
+                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54] whitespace-nowrap">{formatDuration(computeWorkMinutes(r))}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right">{r.acompte > 0 ? `${r.acompte}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-emerald-600">{r.extra > 0 ? `${r.extra}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-cyan-600 font-bold">{r.doublage > 0 ? `${r.doublage}` : ""}</td>
@@ -911,7 +935,7 @@ export default function UserFichePage() {
                                                 {formatDuration(stats.totalRetardMins)}
                                             </td>
                                             {!isCoupureMode ? (
-                                                <td colSpan={2} className="border border-[#12332a]"></td>
+                                                <td colSpan={passCols > 1 ? passCols * 3 : 2} className="border border-[#12332a]"></td>
                                             ) : (
                                                 <td colSpan={4} className="border border-[#12332a]"></td>
                                             )}
