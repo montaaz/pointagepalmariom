@@ -431,12 +431,38 @@ export async function weekPlan(userId: number): Promise<DayPlan[]> {
   })
 }
 
-/** Working days between two dates for this employee (rest days are not counted). */
+/**
+ * Working days between two dates for this employee (rest days are not counted).
+ * Each day is read in the planning of ITS OWN week: a week to come already saved in the planning grid,
+ * or a past week as it was kept. Only a week with nothing of its own falls back on the planning in place today.
+ */
 export async function workingDays(userId: number, start: Date, end: Date) {
   const plan = await weekPlan(userId)
+  const mondayOf = (d: Date) => { const m = new Date(d); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return iso(m) }
+  const thisWeek = mondayOf(new Date())
+  const weeks = new Map<string, Record<string, string> | null>()
+  const shiftsOf = async (week: string) => {
+    if (week === thisWeek) return null
+    const out: Record<string, string> = {}
+    let found = false
+    if (week < thisWeek) {
+      const k = await pool.query(`SELECT schedule FROM public.week_schedules WHERE week_start = $1::date AND user_id = $2`, [week, userId]).catch(() => ({ rows: [] as any[] }))
+      if (k.rows[0]?.schedule) { found = true; for (const key of DAY_KEYS) out[key] = String(k.rows[0].schedule[key] || "") }
+    }
+    const c = await pool.query(
+      `SELECT r.value->'after' AS after FROM public.planning_changes c, jsonb_array_elements(c.rows) r
+        WHERE c.status = 'Validé' AND c.week_start = $1::date AND (r.value->>'userId')::int = $2 AND ($3::boolean OR c.applied_at IS NULL) ORDER BY c.id`,
+      [week, userId, week < thisWeek]).catch(() => ({ rows: [] as any[] }))
+    for (const x of c.rows) for (const key of DAY_KEYS) if (x.after?.[key]) { found = true; out[key] = String(x.after[key].shift || "") }
+    return found ? out : null
+  }
   const days: string[] = []
   for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    if (!plan[d.getDay()].rest) days.push(iso(d))
+    const week = mondayOf(d)
+    if (!weeks.has(week)) weeks.set(week, await shiftsOf(week))
+    const own = weeks.get(week), key = DAY_KEYS[d.getDay()]
+    const rest = own && key in own ? own[key].trim().toLowerCase() === "repos" : plan[d.getDay()].rest
+    if (!rest) days.push(iso(d))
   }
   return days
 }
