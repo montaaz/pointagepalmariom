@@ -27,8 +27,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { ChevronLeft, FileText, Printer, Save, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Wallet, CheckCircle, XCircle, Loader2, RotateCcw, Clock, Edit2, History, Lock, Unlock } from "lucide-react"
 import { useState, useMemo, useEffect, Fragment } from "react"
-import { pairedMinutes } from "@/lib/punch-time"
-import { PunchToggle, PunchDetails } from "@/components/punch-details"
+import { pairedMinutes, punchSessions, parsePunches } from "@/lib/punch-time"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, getDaysInMonth } from "date-fns"
@@ -185,7 +184,6 @@ export default function UserFichePage() {
     const [blockFiche, { loading: blocking }] = useMutation(BLOCK_FICHE)
 
     const [nbMonth, setNbMonth] = useState<number | ''>('')
-    const [openPunch, setOpenPunch] = useState<string | null>(null)
     const [infractionsRemoved, setInfractionsRemoved] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [isOverrideDialogOpen, setIsOverrideDialogOpen] = useState(false)
@@ -842,7 +840,9 @@ export default function UserFichePage() {
                                     <tbody>
                                         {payroll.map((r: any) => {
                                             const date = new Date(r.date);
-                                            const showPunches = openPunch === r.date && !isCoupureMode && parseFloat(r.present || 0) > 0
+                                            // Several fingerprints that pair up (entrée 1, sortie 1, entrée 2, sortie 2…): each passage is written in the line itself.
+                                            const split = !isCoupureMode && !r.updated && parseFloat(r.present || 0) > 0 && r.clock_in && r.clock_out ? punchSessions(parsePunches(r.punches)) : null
+                                            const passes = split && split.paired && split.sessions.length > 1 ? split.sessions : null
                                             return (
                                               <Fragment key={r.id}>
                                                 <tr id={`fiche-row-${r.date}`} onClick={() => !stats.isPaid && startEdit(r)} className={cn(
@@ -861,8 +861,8 @@ export default function UserFichePage() {
                                                         <>
                                                             {/* Show ENTRÉE/SORTIE for present days (each time shown if it exists).
                                                                 On absent days a stray punch is hidden to keep it clean. */}
-                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{(parseFloat(r.present || 0) > 0 && r.clock_in) ? r.clock_in : "-"}</td>
-                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{(parseFloat(r.present || 0) > 0 && r.clock_out) ? r.clock_out : "-"}</td>
+                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{passes ? passes.map((x, i) => <span key={i} className="block whitespace-nowrap leading-snug"><span className="mr-1 font-sans text-[8px] print:text-[5.5pt] font-bold text-[#4d665d]">E{i + 1}</span>{x.in}</span>) : (parseFloat(r.present || 0) > 0 && r.clock_in) ? r.clock_in : "-"}</td>
+                                                            <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-mono">{passes ? passes.map((x, i) => <span key={i} className="block whitespace-nowrap leading-snug"><span className="mr-1 font-sans text-[8px] print:text-[5.5pt] font-bold text-[#4d665d]">S{i + 1}</span>{x.out}</span>) : (parseFloat(r.present || 0) > 0 && r.clock_out) ? r.clock_out : "-"}</td>
                                                         </>
                                                     ) : (
                                                         <>
@@ -872,7 +872,7 @@ export default function UserFichePage() {
                                                             <td className="border border-[#12332a] p-1 print:p-0.5 text-[8px] print:text-[6.5pt] text-center font-mono">{r.p2_out || "-"}</td>
                                                         </>
                                                     )}
-                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54]">{formatDuration(computeWorkMinutes(r))}{!isCoupureMode && parseFloat(r.present || 0) > 0 && <span className="mt-1 block"><PunchToggle punches={r.punches} open={openPunch === r.date} onToggle={() => setOpenPunch(openPunch === r.date ? null : r.date)} /></span>}</td>
+                                                    <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-center font-bold text-[#1f6f54]">{passes ? <>{passes.map((x, i) => <span key={i} className="block whitespace-nowrap font-semibold leading-snug text-[#4d665d]">{formatDuration(x.mins)}</span>)}<span className="mt-0.5 block whitespace-nowrap border-t border-[#12332a]/40 pt-0.5">= {formatDuration(computeWorkMinutes(r))}</span></> : formatDuration(computeWorkMinutes(r))}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right">{r.acompte > 0 ? `${r.acompte}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-emerald-600">{r.extra > 0 ? `${r.extra}` : ""}</td>
                                                     <td className="border border-[#12332a] p-2 print:p-0.5 text-xs print:text-[7pt] text-right text-cyan-600 font-bold">{r.doublage > 0 ? `${r.doublage}` : ""}</td>
@@ -894,9 +894,6 @@ export default function UserFichePage() {
                                                         </div>
                                                     </td>
                                                 </tr>
-                                                {showPunches && (
-                                                    <tr className="print:hidden"><td colSpan={12} className="border border-[#12332a] p-2"><PunchDetails punches={r.punches} /></td></tr>
-                                                )}
                                               </Fragment>
                                             );
                                         })}
