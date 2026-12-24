@@ -464,6 +464,8 @@ export async function workingDays(userId: number, start: Date, end: Date) {
     const rest = own && key in own ? own[key].trim().toLowerCase() === "repos" : plan[d.getDay()].rest
     if (!rest) days.push(iso(d))
   }
+  // The leave days were themselves put on « Repos » in the planning of that week: the usual planning decides, a leave never counts zero day for that.
+  if (!days.length) for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) if (!plan[d.getDay()].rest) days.push(iso(d))
   return days
 }
 
