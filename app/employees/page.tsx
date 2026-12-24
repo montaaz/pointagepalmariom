@@ -724,7 +724,7 @@ function EmployeesContent() {
   const [view, setViewState] = useState<"cards" | "list" | "team">("cards")
   useEffect(() => { const v = localStorage.getItem("bey_employees_view"); if (v === "list" || v === "team") setViewState(v) }, [])
   const [alertsOpen, setAlertsOpen] = useState(false)
-  const setView = (v: "cards" | "list" | "team") => { setViewState(v); localStorage.setItem("bey_employees_view", v) }
+  const setView = (v: "cards" | "list" | "team") => { setAlertsOpen(false); setViewState(v); localStorage.setItem("bey_employees_view", v) }
 
   // Multiple selection → one team for all (every view).
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -824,7 +824,7 @@ function EmployeesContent() {
               <option value="without">Sans CNSS</option>
             </NiceSelect>
             <span className="em-count"><b>{filteredEmployees.length}</b> {filteredEmployees.length > 1 ? "affichés" : "affiché"}</span>
-            <button type="button" className="em-alert" onClick={() => setAlertsOpen(true)} title="Régler les alertes envoyées aux employés"><BellRing />Alertes</button>
+            <button type="button" className={`em-alert${alertsOpen ? " on" : ""}`} aria-pressed={alertsOpen} onClick={() => setAlertsOpen(!alertsOpen)} title="Régler les alertes envoyées aux employés">{alertsOpen ? <X /> : <BellRing />}{alertsOpen ? "Fermer les alertes" : "Alertes"}</button>
             <div className="em-view" role="group" aria-label="Affichage">
               <button type="button" className={view === "cards" ? "on" : ""} onClick={() => setView("cards")} title="Cartes" aria-label="Afficher en cartes" aria-pressed={view === "cards"}><LayoutGrid /></button>
               <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")} title="Liste" aria-label="Afficher en liste" aria-pressed={view === "list"}><Rows3 /></button>
@@ -841,7 +841,9 @@ function EmployeesContent() {
             </div>
           )}
 
-          {view === "list" && filteredEmployees.length > 0 && (
+          {alertsOpen && <AlertsPanel visible={new Set(filteredEmployees.map((e: any) => Number(e.id)))} />}
+
+          {!alertsOpen && view === "list" && filteredEmployees.length > 0 && (
             <div className="em-list">
               <div className="em-row em-rhead"><span className="who">{canMoveTeams && (() => { const ids = filteredEmployees.map((e: any) => e.id); const all = ids.length > 0 && ids.every((id: string) => picked.has(id)); return <button type="button" className={cn("em-pick", all && "on")} aria-pressed={all} onClick={() => pickMany(ids, !all)} title={all ? "Tout désélectionner" : "Tout sélectionner"} aria-label="Tout sélectionner"><Check /></button> })()}Employé</span><span>Téléphone</span><span>CNSS</span><span>ID pointeuse</span><span>Salaire</span><span>Accès</span><span /></div>
               {filteredEmployees.map((employee: any) => {
@@ -869,15 +871,15 @@ function EmployeesContent() {
             </div>
           )}
 
-          {view === "team" && (
+          {!alertsOpen && view === "team" && (
             <TeamBoard employees={filteredEmployees} departments={boardTeams} picked={picked} moved={moved} canMove={canMoveTeams}
               onPick={pick} onPickMany={pickMany}
               onMove={async (ids, team) => { try { await moveTeam(ids, team) } catch (e: any) { alert(e?.message || "Erreur lors du changement d'équipe.") } }}
               onOpen={(id) => { const e = employees.find((x: any) => x.id === id); if (e) handleViewProfile(e) }} />
           )}
 
-          <div className="em-grid" hidden={view !== "cards"}>
-            {view === "cards" && filteredEmployees.map((employee: any) => {
+          <div className="em-grid" hidden={alertsOpen || view !== "cards"}>
+            {!alertsOpen && view === "cards" && filteredEmployees.map((employee: any) => {
               const blocked = localBlocking[employee.id] !== undefined ? localBlocking[employee.id] : employee.is_blocked
               const seeSalary = currentUser?.role === 'admin' || permissions.employees?.view_salary
               return (
@@ -946,7 +948,6 @@ function EmployeesContent() {
           )}
         </div>
       </main>
-      {alertsOpen && <AlertsPanel onClose={() => setAlertsOpen(false)} />}
 
       {/* Add/Edit Dialog */}
       <Dialog
@@ -1687,6 +1688,7 @@ const EM_CSS = `
 .em-chips button.on{border-color:#0a4a32;background:linear-gradient(135deg,#0a4a32,#0f7a50);color:#fff;box-shadow:0 12px 22px -14px rgba(10,74,50,.95),inset 0 1px 0 rgba(255,255,255,.16)}
 .em-chips button.on b{background:#e9c877;color:#3d2f05}
 .em-alert{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-radius:14px;border:0;background:linear-gradient(155deg,#0f7a50,#052a1c);color:#e9c877;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 8px 16px -10px rgba(5,42,28,.9)}
+.em-alert.on{background:#bef264;color:#0d2417}
 .em-alert svg{width:18px;height:18px}.em-alert:hover{filter:brightness(1.12)}
 .em-view{display:inline-flex;padding:4px;border-radius:14px;background:#e6f3ec;border:1px solid #cfe3d8}
 .em-view button{width:40px;height:38px;border:0;border-radius:10px;background:none;color:#4d665d;display:flex;align-items:center;justify-content:center;cursor:pointer}

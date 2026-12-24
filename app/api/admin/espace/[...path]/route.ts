@@ -9,10 +9,10 @@ import {
   DEFAULT_LEAVE_DAYS_KEY, MONTHLY_LEAVE_KEY, monthlyLeave, setSolde, setCredits, monthSoldes, validSolde, inScope, monthView, verifyLogin, clientAddress,
 } from "@/lib/espace"
 import { getPointageRules, savePointageRules, DEFAULT_POINTAGE_RULES } from "@/lib/pointage-rules"
-import { pushToEmployee } from "@/lib/push"
+import { pushToEmployee, ensurePushLog } from "@/lib/push"
 import { forecast, liveForecast, dataVersion, saveRules, saveAdjust, saveDays, saveExtraDays, getRules } from "@/lib/forecast"
-import { alertRules, alertPeople, saveAlertRule, toggleAlertRule, deleteAlertRule, setAlertsOff, workPosts, saveWorkPost, deleteWorkPost, ALERT_LIMITS } from "@/lib/alerts"
-import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, firstKeptWeek, weekWorkbook, mondayIso, addDays } from "@/lib/planning"
+import { alertRules, alertPeople, saveAlertRule, toggleAlertRule, deleteAlertRule, setAlertsOff, workPosts, saveWorkPost, deleteWorkPost, setAlertRecipients, ALERT_LIMITS } from "@/lib/alerts"
+import { readPlanning, applyPlanning, reportWorkbook, createMissing, applyDueWeeks, weekPlan, saveWeek, firstKeptWeek, weekWorkbook, mondayIso, addDays, showDay } from "@/lib/planning"
 
 export const dynamic = "force-dynamic"
 const pool = db()
@@ -61,6 +61,30 @@ async function pageClosed(admin: { username: string; role: string }, route: stri
   try { if (typeof raw === "string") perms = JSON.parse(raw) } catch { perms = null }
   return (write ? rule[2] : rule[1]).every((k) => perms?.sidebar?.[k] === false)
 }
+
+/**
+ * Tells each employee of a planning change what changed for them: « Semaine du 28/12 : mar. Repos, mer. 07:30-19:30 ».
+ * One notification per employee and per change; it also lands in the follow-up page.
+ */
+async function notifyPlanning(changeId: number) {
+  const c = (await pool.query(`SELECT rows, week_start FROM public.planning_changes WHERE id = $1`, [changeId])).rows[0]
+  if (!c) return
+  const week = c.week_start ? iso(new Date(c.week_start)) : mondayIso()
+  const [y, m, d] = week.split("-")
+  for (const row of (c.rows as any[]) || []) {
+    const id = Number(row?.userId)
+    if (!id) continue
+    const keys: string[] = Array.isArray(row.changed) && row.changed.length ? row.changed : PLAN_DAYS.map((x) => x[0]).filter((k) => showDay(row.after?.[k] || { shift: "" }) !== showDay(row.before?.[k] || { shift: "" }))
+    if (!keys.length) continue
+    const text = PLAN_DAYS.filter(([k]) => keys.includes(k)).map(([k, n]) => `${n} ${showDay(row.after?.[k] || { shift: "Repos" }) || "Repos"}`).join(", ")
+    pushToEmployee(id, {
+      title: "Votre planning a changé",
+      body: `Semaine du ${d}/${m}/${y} : ${text}. Ouvrez votre espace pour voir la semaine.`,
+      url: "/espace", tag: `planning-${changeId}-${id}`,
+    }, "planning")
+  }
+}
+const PLAN_DAYS: [string, string][] = [["lun", "lun."], ["mar", "mar."], ["mer", "mer."], ["jeu", "jeu."], ["ven", "ven."], ["sam", "sam."], ["dim", "dim."]]
 
 /**
  * Writes the leave on the payroll line of each day, the same way a manual
@@ -179,6 +203,25 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       if (!r || !inScope(admin, r.departement)) return fail("Employé introuvable.", 404)
       const b = await leaveBalance(r)
       return json({ ok: true, perMonth: await monthlyLeave(), balance: b })
+    }
+    if (route === "notifs") {
+      // Follow-up of the notifications sent to the employees, one day at a time.
+      await ensurePushLog()
+      const asked = String(req.nextUrl.searchParams.get("day") || "")
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Tunis" }).format(new Date())
+      const r = await pool.query(
+        `SELECT l.id, l.user_id, u.username, u."département" AS departement, l.kind, l.title, l.body, l.devices, l.accepted,
+                to_char(l.created_at AT TIME ZONE 'Africa/Tunis', 'HH24:MI') AS at,
+                to_char(l.received_at AT TIME ZONE 'Africa/Tunis', 'HH24:MI') AS received,
+                to_char(l.seen_at AT TIME ZONE 'Africa/Tunis', 'HH24:MI') AS seen
+           FROM public.push_log l JOIN public.users u ON u.id = l.user_id
+          WHERE (l.created_at AT TIME ZONE 'Africa/Tunis')::date = $1::date AND ($2::text[] IS NULL OR u."département" = ANY($2::text[]))
+          ORDER BY l.id DESC LIMIT 2000`, [day, admin.departments])
+      return json({ ok: true, day, rows: r.rows.map((x: any) => ({
+        id: Number(x.id), userId: Number(x.user_id), name: x.username, department: x.departement || "", kind: x.kind, title: x.title, body: x.body, at: x.at,
+        // none: no phone accepts notifications · failed: the phone's service refused · sent: left the server
+        status: !Number(x.devices) ? "none" : !Number(x.accepted) ? "failed" : "sent", received: x.received, seen: x.seen,
+      })) })
     }
     if (route === "alerts") return json({ ok: true, rules: await alertRules(), people: await alertPeople(admin.departments), posts: await workPosts(), limits: ALERT_LIMITS, canEdit: admin.role === "admin" })
     if (route === "pointage/rules") return json({ ok: true, rules: await getPointageRules(), defaults: DEFAULT_POINTAGE_RULES, canEdit: admin.role === "admin" })
@@ -347,6 +390,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
       const id = Number(body.id)
       if (!Number.isInteger(id) || id <= 0 || !(await deleteWorkPost(id))) return fail("Cet horaire n'existe plus.", 404)
       return json({ ok: true, posts: await workPosts() })
+    }
+    if (route === "alerts/recipients") {
+      if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
+      const ids = (Array.isArray(body.userIds) ? body.userIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 2000)
+      const rule = await setAlertRecipients(Number(body.id), ids, body.on === true)
+      return rule ? json({ ok: true, rule }) : fail("Cette alerte n'existe plus.", 404)
     }
     if (route === "alerts/rule" || route === "alerts/toggle" || route === "alerts/delete") {
       if (admin.role !== "admin") return fail("Réservé à l'administrateur.", 403)
@@ -639,6 +688,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
     }
     if (route === "planning/week") {
       const saved = await saveWeek(String(body.week || ""), body.rows, admin)
+      if (!("error" in saved)) notifyPlanning(saved.id).catch((e) => console.error("[planning] notification", e))
       if ("error" in saved) return fail(saved.error as string)
       return json({ ok: true, ...saved })
     }
@@ -654,6 +704,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
         `UPDATE public.planning_changes SET status = $2, decided_by = $3, decided_at = NOW(), note = $4 WHERE id = $1 AND status = 'En attente' RETURNING id`,
         [change.id, ok ? "Validé" : "Refusé", admin.username, String(body.note || "").trim().slice(0, 500) || null])
       if (done.rows.length && ok) await applyPlanning(change.rows)
+      // A planning imported from Excel and validated: everyone whose days changed is told.
+      if (done.rows.length && ok && change.source !== "employe") notifyPlanning(change.id).catch((e) => console.error("[planning] notification", e))
       // L'employé qui l'a demandé depuis son téléphone est prévenu.
       if (done.rows.length && change.source === "employe") {
         for (const x of change.rows as any[]) {
@@ -661,7 +713,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
             title: ok ? "Planning : demande acceptée ✅" : "Planning : demande refusée",
             body: `${String(change.label || "Votre demande de changement de planning").replace(/^Demande de [^:]+: /, "")}${String(body.note || "").trim() ? ` — ${String(body.note).trim().slice(0, 120)}` : ""}`,
             url: "/espace", tag: `planning-${change.id}`,
-          })
+          }, "planning")
         }
       }
       return json({ ok: true })
@@ -731,7 +783,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
           title: body.decision === "approve" ? "Congé accepté ✅" : "Congé refusé",
           body: `${leave.type} du ${start.toLocaleDateString("fr-FR")} au ${end.toLocaleDateString("fr-FR")}${note ? ` — ${note.slice(0, 120)}` : ""}`,
           url: "/espace", tag: `conge-${leave.id}`,
-        })
+        }, "conge")
         return json({ ok: true })
       }
       if (parts[2] === "revoke") {

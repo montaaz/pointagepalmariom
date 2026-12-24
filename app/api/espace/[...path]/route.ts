@@ -3,6 +3,7 @@
  * Every answer is limited to the signed-in employee: the user id is read from
  * the session, never from the request.
  */
+import { markPushSeen } from "@/lib/push"
 import { NextRequest, NextResponse } from "next/server"
 import {
   db, ensureEspaceTables, currentEmployee, deviceEmployee, openEmployeeSession, closeEmployeeSession,
@@ -51,6 +52,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
           device: device?.has_face ? { name: String(device.username).split(" ")[0] } : null,
         })
       }
+      // The employee has their space open: what reached their phone is counted as seen (follow-up page of the admin).
+      markPushSeen(Number(user.id)).catch(() => { })
       return json({ ok: true, user: me(user, device?.id === user.id) })
     }
 

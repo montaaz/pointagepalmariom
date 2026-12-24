@@ -5,11 +5,12 @@
  *   POST /api/push/unsubscribe   { kind, endpoint }
  *   POST /api/push/status        { endpoint }  → cet appareil est-il abonné ?
  *   POST /api/push/test          { endpoint }  → notification d'essai
+ *   POST /api/push/ack           { t, e }      → le téléphone confirme : reçue (r) ou ouverte (s). Sans session : le jeton suffit.
  * « staff » demande une session admin / manager, « employee » une session de l'Espace employé.
  */
 import { NextRequest, NextResponse } from "next/server"
 import { currentAdmin, currentEmployee, sameOrigin } from "@/lib/espace"
-import { vapidKeys, saveSubscription, removeSubscription, findSubscription, pushTest } from "@/lib/push"
+import { vapidKeys, saveSubscription, removeSubscription, findSubscription, pushTest, ackPush } from "@/lib/push"
 
 export const dynamic = "force-dynamic"
 const json = (body: any, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } })
@@ -42,9 +43,14 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ path: stri
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const route = (await ctx.params).path.join("/")
-  if (!sameOrigin(req)) return fail("Requête refusée.", 403)
   let body: any = {}
   try { body = await req.json() } catch { return fail("Requête invalide.") }
+  // Sent by the service worker, which has no session and not always an Origin header: the secret token of the line is the proof.
+  if (route === "ack") {
+    try { await ackPush(String(body.t || ""), String(body.e || "")) } catch (e) { console.error("[push] ack", e) }
+    return json({ ok: true })
+  }
+  if (!sameOrigin(req)) return fail("Requête refusée.", 403)
   try {
     if (route === "subscribe") {
       const w = await who(body.kind)

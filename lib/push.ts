@@ -14,6 +14,7 @@
  * notifications push sur une adresse http.
  */
 import webpush from "web-push"
+import { randomBytes } from "node:crypto"
 import createPool from "./db"
 import { alertRules, alertText, hhmm } from "./alerts"
 
@@ -21,7 +22,9 @@ const pool = createPool()
 const VAPID_KEY = "web_push_vapid"
 const MACHINE = "Machine ZKTeco"
 
-export type PushPayload = { title: string; body: string; url?: string; tag?: string }
+export type PushPayload = { title: string; body: string; url?: string; tag?: string; log?: string }
+/** What the notification is about, for the follow-up page (« Suivi des notifications »). */
+export type PushKind = "alerte" | "planning" | "conge" | "autre"
 type Sub = { id: number; endpoint: string; p256dh: string; auth: string }
 
 let tablesPromise: Promise<void> | null = null
@@ -88,7 +91,7 @@ async function sendTo(subs: Sub[], payload: PushPayload) {
   await vapidKeys()
   const data = JSON.stringify({
     title: clip(clean(payload.title), 90), body: clip(clean(payload.body), 240),
-    url: payload.url && payload.url.startsWith("/") ? payload.url : "/", tag: payload.tag,
+    url: payload.url && payload.url.startsWith("/") ? payload.url : "/", tag: payload.tag, log: payload.log,
   })
   let sent = 0
   await Promise.all(subs.map(async (s) => {
@@ -144,12 +147,51 @@ export async function pushTest(endpoint: string) {
   return sendTo([s], { title: "Palmarium — notifications activées", body: "Vous recevrez ici les nouvelles notifications, même application fermée.", url: s.kind === "employee" ? "/espace" : "/", tag: "test" })
 }
 
-/** Prévient un employé sur tous ses appareils abonnés. Ne bloque jamais l'appelant. */
-export async function pushToEmployee(userId: number, payload: PushPayload) {
+let logReady: Promise<void> | null = null
+/**
+ * Le journal de chaque notification destinée à un employé : partie ou non, arrivée sur le téléphone, vue.
+ * « reçue » et « vue » sont renvoyées par le téléphone lui-même (public/sw.js → /api/push/ack) avec le jeton de la ligne.
+ */
+export function ensurePushLog() {
+  if (logReady) return logReady
+  logReady = (async () => {
+    await pool.query(`CREATE TABLE IF NOT EXISTS public.push_log (
+      id BIGSERIAL PRIMARY KEY, token TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'autre',
+      title TEXT NOT NULL, body TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      devices INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0,
+      received_at TIMESTAMPTZ, seen_at TIMESTAMPTZ)`)
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_push_log_day ON public.push_log (created_at DESC)`)
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_push_log_user ON public.push_log (user_id, created_at DESC)`)
+  })().catch((e) => { logReady = null; throw e })
+  return logReady
+}
+
+/** Le téléphone confirme : « r » = la notification est arrivée, « s » = l'employé l'a ouverte. */
+export async function ackPush(token: string, event: string) {
+  if (!/^[0-9a-f]{32}$/.test(token)) return
+  await ensurePushLog()
+  if (event === "s") await pool.query(`UPDATE public.push_log SET seen_at = COALESCE(seen_at, NOW()), received_at = COALESCE(received_at, NOW()) WHERE token = $1`, [token])
+  else await pool.query(`UPDATE public.push_log SET received_at = COALESCE(received_at, NOW()) WHERE token = $1`, [token])
+}
+
+/** L'employé ouvre son espace : ce qui est arrivé sur son téléphone ces derniers jours est compté comme vu. */
+export async function markPushSeen(userId: number) {
+  await ensurePushLog()
+  await pool.query(`UPDATE public.push_log SET seen_at = NOW() WHERE user_id = $1 AND seen_at IS NULL AND accepted > 0 AND created_at > NOW() - INTERVAL '3 days'`, [userId])
+}
+
+/** Prévient un employé sur tous ses appareils abonnés, et l'écrit au journal (même s'il n'a aucun appareil). Ne bloque jamais l'appelant. */
+export async function pushToEmployee(userId: number, payload: PushPayload, kind: PushKind = "autre") {
   try {
     await ensurePushTables()
+    await ensurePushLog()
     const r = await pool.query(`SELECT id, endpoint, p256dh, auth FROM public.push_subscriptions WHERE kind = 'employee' AND user_id = $1`, [userId])
-    return await sendTo(r.rows, { url: "/espace", ...payload })
+    const token = randomBytes(16).toString("hex")
+    await pool.query(`INSERT INTO public.push_log (token, user_id, kind, title, body, devices) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [token, userId, kind, clip(clean(payload.title), 90), clip(clean(payload.body), 240), r.rows.length])
+    const sent = await sendTo(r.rows, { url: "/espace", ...payload, log: token })
+    if (sent) await pool.query(`UPDATE public.push_log SET accepted = $2 WHERE token = $1`, [token, sent])
+    return sent
   } catch (e) {
     console.error("[push] employé :", e)
     return 0
@@ -235,8 +277,7 @@ async function pushLateReminders() {
       `SELECT u.id, u.username, s.${col} AS shift, COALESCE(NULLIF(s.${col}_in, ''), NULLIF(s.fixed_in, '')) AS start_at,
               COALESCE(NULLIF(s.${col}_out, ''), NULLIF(s.fixed_out, '')) AS end_at
          FROM public.users u JOIN public.user_schedules s ON s.user_id = u.id
-        WHERE COALESCE(u.is_blocked, FALSE) = FALSE AND COALESCE(u.alerts_off, FALSE) = FALSE
-          AND EXISTS (SELECT 1 FROM public.push_subscriptions p WHERE p.kind = 'employee' AND p.user_id = u.id)`)
+        WHERE COALESCE(u.is_blocked, FALSE) = FALSE AND COALESCE(u.alerts_off, FALSE) = FALSE`)
     const mins = (t: any) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null }
     // (employé, alerte) dont c'est l'heure
     const due: { u: any; rule: (typeof rules)[number] }[] = []
@@ -282,7 +323,7 @@ async function pushLateReminders() {
       const got = await pool.query(`INSERT INTO public.push_reminders (user_id, day, kind) VALUES ($1, $2::date, $3) ON CONFLICT DO NOTHING RETURNING user_id`, [u.id, day, `rule:${rule.id}`])
       if (!got.rowCount) continue
       const v = { heure: `${String(Math.floor(u.start / 60)).padStart(2, "0")}:${String(u.start % 60).padStart(2, "0")}`, nom: String(u.username || ""), minutes: Math.abs(rule.offset) }
-      await pushToEmployee(Number(u.id), { title: alertText(rule.title, v), body: alertText(rule.body, v), url: "/espace", tag: `alerte-${rule.id}-${day}` })
+      await pushToEmployee(Number(u.id), { title: alertText(rule.title, v), body: alertText(rule.body, v), url: "/espace", tag: `alerte-${rule.id}-${day}` }, "alerte")
     }
   } catch (e) {
     console.error("[push] alertes :", e)

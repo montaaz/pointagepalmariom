@@ -8,7 +8,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { getCurrentUser, mockUsers, setCurrentUser } from "@/lib/mock-data"
 import { useEffect, useState } from "react"
-import { ChevronsLeft, ChevronsRight } from "lucide-react"
+import { ChevronsLeft, ChevronsRight, BellRing } from "lucide-react"
 
 export function Sidebar() {
   const pathname = usePathname()
@@ -74,6 +74,7 @@ export function Sidebar() {
     { name: "Planning Excel", href: "/planning", icon: FileSpreadsheet, roles: ["admin", "manager"], permKey: "planning_excel" },
     { name: "Congés & Accès", href: "/conges", icon: Palmtree, roles: ["admin", "manager"], permKey: "conges" },
     { name: "Rapport mensuel", href: "/rapport", icon: ClipboardList, roles: ["admin", "manager"], permKey: "rapport" },
+    { name: "Suivi notifications", href: "/suivi", icon: BellRing, roles: ["admin", "manager"] },
     { name: "Paie", href: "/payroll", icon: DollarSign, roles: ["admin", "manager"], permKey: "payroll", section: "Paie" },
     { name: "Fiche de Présence", href: "/payroll/fiche", icon: FileText, roles: ["admin", "manager"], permKey: "fiche_payroll" },
     { name: "Reclamations", href: "/notebook", icon: BookOpen, roles: ["admin", "manager"], permKey: "notebook" },

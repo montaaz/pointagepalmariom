@@ -201,3 +201,19 @@ export async function deleteWorkPost(id: number) {
   await ensureAlertTables()
   return (await pool.query(`DELETE FROM public.work_posts WHERE id = $1`, [id])).rowCount
 }
+
+/**
+ * Adds employees to an alert or takes them out (the switches of Employés → Alertes).
+ * An alert that ends up with every employee goes back to « tous », so newcomers get it too.
+ */
+export async function setAlertRecipients(id: number, userIds: number[], on: boolean) {
+  await ensureAlertTables()
+  const r = await pool.query(`SELECT * FROM public.alert_rules WHERE id = $1`, [id])
+  if (!r.rows[0]) return null
+  const all: number[] = (await pool.query(`SELECT id FROM public.users`)).rows.map((u: any) => Number(u.id))
+  const now = new Set<number>(r.rows[0].target === "some" ? (r.rows[0].user_ids || []).map(Number) : all)
+  for (const u of userIds) { if (on) now.add(u); else now.delete(u) }
+  const list = all.filter((u) => now.has(u)), everyone = list.length === all.length
+  const done = await pool.query(`UPDATE public.alert_rules SET target = $2, user_ids = $3, updated_at = NOW() WHERE id = $1 RETURNING *`, [id, everyone ? "all" : "some", everyone ? [] : list])
+  return shape(done.rows[0])
+}
