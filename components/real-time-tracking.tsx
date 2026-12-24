@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useMemo, Fragment } from "react"
-import { PunchToggle, PunchDetails, hasManyPunches } from "./punch-details"
+import { PassHead, PassCells, PassList, dayPasses, passColumns } from "./punch-details"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -78,7 +78,6 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
   const [date, setDate] = useState<Date | undefined>(logicalNow)
   const [liveMonitorStart, setLiveMonitorStart] = useState<Date | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
-  const [openPunch, setOpenPunch] = useState<string | null>(null)
   const [filter, setFilter] = useState<FilterType>("tous")
 
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -255,6 +254,8 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
 
     return result
   }, [employeeStatus, searchQuery, filter])
+  // One « Entrée / Sortie » group of columns per passage when someone has 4 fingerprints or more.
+  const passCols = passColumns(filteredEmployees)
 
   if (loading && !data) {
     return <div className="p-8 text-center text-[#4d665d]">Chargement des données en temps réel...</div>
@@ -377,8 +378,10 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs">ID</th>
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs">Employé</th>
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs">Département</th>
+                {passCols > 1 ? <PassHead cols={passCols} showDur={sessionUser?.role === 'admin'} className="px-3 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] text-center whitespace-nowrap" /> : <>
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs text-center">Entrée</th>
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs text-center">Sortie</th>
+                </>}
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs text-center">Shift</th>
                 <th className="px-4 py-4 font-bold text-[#1f6f54] uppercase tracking-widest text-[10px] sm:text-xs text-center">État</th>
                 {sessionUser?.role === 'admin' && (
@@ -426,6 +429,21 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                   <td className="px-4 py-4">
                     <span className="text-[#4d665d] font-bold text-[10px] uppercase tracking-widest px-2 py-0.5 bg-[#1f6f54]/5 rounded border border-[#1f6f54]/10">{emp.department}</span>
                   </td>
+                  {passCols > 1 ? (
+                    <PassCells cols={passCols} showDur={sessionUser?.role === 'admin'} passes={dayPasses(emp)} total={emp.totalMins > 0 ? `${Math.floor(emp.totalMins / 60)}h ${emp.totalMins % 60}m` : ""} className="px-3 py-4 text-center" timeClass="font-mono font-black text-[#12332a] text-base"
+                      first={<>
+                    <div className="flex flex-col items-center gap-1">
+                      <div className="font-mono font-black text-[#12332a] text-base">{emp.p1_in || emp.clockIn || "--:--"}</div>
+                      {emp.p2_in && <div className="font-mono font-bold text-[#1f6f54] text-[10px] border-t border-[#b9cfc4]/30 pt-1 leading-none">{emp.p2_in}</div>}
+                    </div>
+                      </>}
+                      second={<>
+                    <div className="flex flex-col items-center gap-1">
+                      <div className="font-mono font-black text-[#12332a] text-base">{emp.p1_out || emp.clockOut || "--:--"}</div>
+                      {emp.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-[10px] border-t border-[#b9cfc4]/30 pt-1 leading-none">{emp.p2_out}</div>}
+                    </div>
+                      </>} />
+                  ) : <>
                   <td className="px-4 py-4 text-center">
                     <div className="flex flex-col items-center gap-1">
                       <div className="font-mono font-black text-[#12332a] text-base">{emp.p1_in || emp.clockIn || "--:--"}</div>
@@ -436,9 +454,9 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                     <div className="flex flex-col items-center gap-1">
                       <div className="font-mono font-black text-[#12332a] text-base">{emp.p1_out || emp.clockOut || "--:--"}</div>
                       {emp.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-[10px] border-t border-[#b9cfc4]/30 pt-1 leading-none">{emp.p2_out}</div>}
-                      <PunchToggle punches={emp.punches} open={openPunch === String(emp.id)} onToggle={() => setOpenPunch(openPunch === String(emp.id) ? null : String(emp.id))} />
                     </div>
                   </td>
+                  </>}
                   <td className="px-4 py-4 text-center">
                     <span className={cn(
                       "px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-tighter border",
@@ -499,9 +517,6 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                     </Button>
                   </td>
                 </tr>
-                {openPunch === String(emp.id) && hasManyPunches(emp.punches) && (
-                  <tr><td colSpan={9} className="px-4 pb-4 pt-0"><PunchDetails punches={emp.punches} /></td></tr>
-                )}
                </Fragment>
               ))}
             </tbody>
@@ -638,12 +653,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
                 )}
               </div>
 
-              {hasManyPunches(emp.punches) && (
-                <div className="flex flex-col items-center gap-2">
-                  <PunchToggle punches={emp.punches} open={openPunch === String(emp.id)} onToggle={() => setOpenPunch(openPunch === String(emp.id) ? null : String(emp.id))} />
-                  {openPunch === String(emp.id) && <div className="w-full"><PunchDetails punches={emp.punches} /></div>}
-                </div>
-              )}
+              {dayPasses(emp) && <PassList passes={dayPasses(emp)!} showDur={sessionUser?.role === 'admin'} />}
 
               {/* Footer info */}
               <div className="flex items-center justify-between text-[9px] font-bold text-[#1f6f54]/30 uppercase tracking-[0.2em] px-1">

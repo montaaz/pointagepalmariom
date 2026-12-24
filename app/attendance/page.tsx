@@ -9,7 +9,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Clock, CheckCircle, Search, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Users, Filter, XCircle, Award, TrendingUp, Coffee, Radio } from "lucide-react"
 import { useState, useMemo, Suspense, useEffect, useRef, Fragment } from "react"
-import { PunchToggle, PunchDetails, hasManyPunches } from "@/components/punch-details"
+import { PassHead, PassCells, PassList, dayPasses, passColumns } from "@/components/punch-details"
 import { useSearchParams } from "next/navigation"
 import { gql, useQuery, useMutation } from "@apollo/client"
 import { format, subDays, addDays } from "date-fns"
@@ -148,7 +148,6 @@ function AttendanceContent() {
 
   const [date, setDate] = useState<Date>(getLogicalNow())
   const [searchTerm, setSearchTerm] = useState("")
-  const [openPunch, setOpenPunch] = useState<string | null>(null)
   const [selectedDept, setSelectedDept] = useState("all")
   const [statusFilter, setStatusFilter] = useState<"all" | "Present" | "OnSite" | "Absent" | "Retard" | "Repos">("all")
   const [showTopPerformers, setShowTopPerformers] = useState(false)
@@ -322,6 +321,8 @@ function AttendanceContent() {
     }
     return filtered;
   }, [allPersonnel, searchTerm, selectedDept, statusFilter]);
+  // One « Entrée / Sortie » group of columns per passage when someone has 4 fingerprints or more.
+  const passCols = passColumns(filteredPersonnel)
 
   // Statistics base strictly on Personnel (Excluding admins)
   const validPersonnel = allPersonnel.filter((p: any) => p.user.role !== "admin");
@@ -727,8 +728,10 @@ function AttendanceContent() {
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm text-center w-24">Zinc</th>
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm">Employé</th>
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm">Département</th>
+                      {passCols > 1 ? <PassHead cols={passCols} showDur={isAdmin} className="px-3 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-xs text-center whitespace-nowrap" /> : <>
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm text-center">Entrée</th>
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm text-center">Sortie</th>
+                      </>}
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm text-center">Shift</th>
                       {isAdmin && <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm text-center font-black">Heures</th>}
                       <th className="px-6 py-5 font-bold text-[#1f6f54] uppercase tracking-widest text-sm">Statut</th>
@@ -736,7 +739,7 @@ function AttendanceContent() {
                   </thead>
                   <tbody className="divide-y divide-[#b9cfc4]/30">
                     {loading ? (
-                      <tr><td colSpan={8} className="p-20 text-center text-[#4d665d] text-xl font-bold animate-pulse">Chargement des présences...</td></tr>
+                      <tr><td colSpan={8 + (passCols > 1 ? passCols * 3 - 2 : 0)} className="p-20 text-center text-[#4d665d] text-xl font-bold animate-pulse">Chargement des présences...</td></tr>
                     ) : filteredPersonnel.length > 0 ? (
                       filteredPersonnel.map((person: any) => (
                        <Fragment key={person.user.id}>
@@ -774,6 +777,21 @@ function AttendanceContent() {
                           <td className="px-6 py-4">
                             <span className="text-[#4d665d] font-bold text-xs uppercase tracking-widest px-3 py-1 bg-[#1f6f54]/5 rounded-lg border border-[#1f6f54]/10 whitespace-nowrap">{person.user.departement || "Non défini"}</span>
                           </td>
+                          {passCols > 1 ? (
+                            <PassCells cols={passCols} showDur={isAdmin} passes={dayPasses(person)} total={person.workedHours || ""} className="px-3 py-4 text-center" timeClass="font-mono font-black text-[#12332a] text-lg"
+                              first={<>
+                            <div className="flex flex-col items-center gap-1">
+                              <div className="font-mono font-black text-[#12332a] text-lg">{person.p1_in || person.clockIn || "--:--"}</div>
+                              {person.p2_in && <div className="font-mono font-bold text-[#1f6f54] text-sm border-t border-[#b9cfc4]/30 pt-1">{person.p2_in}</div>}
+                            </div>
+                              </>}
+                              second={<>
+                            <div className="flex flex-col items-center gap-1">
+                              <div className="font-mono font-black text-[#12332a] text-lg">{person.p1_out || person.clockOut || "--:--"}</div>
+                              {person.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-sm border-t border-[#b9cfc4]/30 pt-1">{person.p2_out}</div>}
+                            </div>
+                              </>} />
+                          ) : <>
                           <td className="px-6 py-4 text-center">
                             <div className="flex flex-col items-center gap-1">
                               <div className="font-mono font-black text-[#12332a] text-lg">{person.p1_in || person.clockIn || "--:--"}</div>
@@ -784,9 +802,9 @@ function AttendanceContent() {
                             <div className="flex flex-col items-center gap-1">
                               <div className="font-mono font-black text-[#12332a] text-lg">{person.p1_out || person.clockOut || "--:--"}</div>
                               {person.p2_out && <div className="font-mono font-bold text-[#1f6f54] text-sm border-t border-[#b9cfc4]/30 pt-1">{person.p2_out}</div>}
-                              <PunchToggle punches={person.punches} open={openPunch === String(person.user.id)} onToggle={() => setOpenPunch(openPunch === String(person.user.id) ? null : String(person.user.id))} />
                             </div>
                           </td>
+                          </>}
                           <td className="px-6 py-4 text-center">
                             <span className={cn(
                               "px-3 py-1 rounded-md text-[10px] font-black uppercase tracking-tighter shadow-sm border",
@@ -835,13 +853,10 @@ function AttendanceContent() {
                             </div>
                           </td>
                         </tr>
-                        {openPunch === String(person.user.id) && hasManyPunches(person.punches) && (
-                          <tr><td colSpan={8} className="px-6 pb-4 pt-0"><PunchDetails punches={person.punches} /></td></tr>
-                        )}
                        </Fragment>
                       ))
                     ) : (
-                      <tr><td colSpan={8} className="p-20 text-center text-[#4d665d] text-xl italic opacity-50">Aucune donnée pour cette sélection.</td></tr>
+                      <tr><td colSpan={8 + (passCols > 1 ? passCols * 3 - 2 : 0)} className="p-20 text-center text-[#4d665d] text-xl italic opacity-50">Aucune donnée pour cette sélection.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -925,12 +940,7 @@ function AttendanceContent() {
                         )}
                       </div>
 
-                      {hasManyPunches(person.punches) && (
-                        <div className="flex flex-col items-center gap-2">
-                          <PunchToggle punches={person.punches} open={openPunch === String(person.user.id)} onToggle={() => setOpenPunch(openPunch === String(person.user.id) ? null : String(person.user.id))} />
-                          {openPunch === String(person.user.id) && <div className="w-full"><PunchDetails punches={person.punches} /></div>}
-                        </div>
-                      )}
+                      {dayPasses(person) && <PassList passes={dayPasses(person)!} showDur={isAdmin} />}
 
                       {/* Footer Row: ID + Shift */}
                       <div className="flex items-center justify-between px-1">
