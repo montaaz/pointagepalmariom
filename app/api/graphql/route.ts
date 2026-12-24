@@ -2572,10 +2572,10 @@ const resolvers: any = {
         const most = all.reduce((m: number, r: any) => Math.max(m, r.daysWorked), 0);
         const results = all
           .filter((r: any) => r.daysWorked >= most * 0.6)
-          // Best punctuality first; then fewer absences, less lateness, fewer fines, more days, more hours.
+          // Best punctuality first; then fewer absences, less lateness, fewer fines; between equals, the most hours worked wins.
           .sort((a: any, b: any) =>
             b.punctualityScore - a.punctualityScore || a.absences - b.absences || a.totalRetard - b.totalRetard ||
-            a.infractions - b.infractions || b.daysWorked - a.daysWorked || b.totalHours - a.totalHours)
+            a.infractions - b.infractions || b.totalHours - a.totalHours || b.daysWorked - a.daysWorked)
           .slice(0, 5);
 
         return results;
