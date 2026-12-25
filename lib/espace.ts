@@ -96,6 +96,7 @@ export const ensureEspaceTables = () => {
         PRIMARY KEY (user_id, date));
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate TEXT;
       ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS certificate_name VARCHAR(160);
+      ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS leave_dates DATE[];
       ALTER TABLE public.logins ADD COLUMN IF NOT EXISTS departments TEXT[];
       CREATE TABLE IF NOT EXISTS public.planning_changes (
         id          SERIAL PRIMARY KEY,
@@ -119,7 +120,24 @@ export const ensureEspaceTables = () => {
       await pool.query(`UPDATE public.logins SET password = $2 WHERE id = $1 AND password = $3`, [row.id, hashPassword(row.password), row.password])
     }
   })().catch((e) => { initPromise = null; throw e })
+  // Leaves decided before « leave_dates » existed get their exact days once, in the background.
+  initPromise.then(() => fillLeaveDates()).catch(() => { })
   return initPromise
+}
+
+/**
+ * The exact days a leave counts (its working days) are kept with the request in « leave_dates »: the planning,
+ * the reports and the daily status all read the same list, so a rest day inside the period is never shown as leave.
+ * Requests saved before that column existed are completed here.
+ */
+export async function fillLeaveDates() {
+  const r = await pool.query(`SELECT id, user_id, start_date, end_date FROM public.leave_requests WHERE leave_dates IS NULL AND status IN ('Approuvé', 'En attente')`).catch(() => ({ rows: [] as any[] }))
+  for (const l of r.rows) {
+    try {
+      const days = await workingDays(Number(l.user_id), new Date(l.start_date), new Date(l.end_date))
+      await pool.query(`UPDATE public.leave_requests SET leave_dates = $2::date[] WHERE id = $1 AND leave_dates IS NULL`, [l.id, days])
+    } catch (e) { console.error("[leave_dates]", l.id, e) }
+  }
 }
 
 // --------------------------------------------------------------- passwords
@@ -611,7 +629,7 @@ export async function monthView(user: { id: number }, month: string) {
     : []
   const byDay = new Map<string, any>(rows.map((r: any) => [iso(new Date(r.date)), r]))
   const leaves = (await pool.query(
-    `SELECT type, start_date, end_date, paid FROM public.leave_requests
+    `SELECT type, start_date, end_date, paid, to_jsonb(l)->'leave_dates' AS dates FROM public.leave_requests l
       WHERE user_id = $1 AND status = 'Approuvé' AND start_date <= $3 AND end_date >= $2`,
     [user.id, iso(first), iso(last)])).rows
   const absents = (await pool.query(
@@ -640,7 +658,8 @@ export async function monthView(user: { id: number }, month: string) {
   for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
     const key = iso(d), r = byDay.get(key), p = plan[d.getDay()]
     const restDay = key >= thisMonday ? p.rest : (r?.remarque || "").toLowerCase() === "repos"
-    const leave = !restDay && leaves.find((l: any) => iso(new Date(l.start_date)) <= key && key <= iso(new Date(l.end_date)))
+    // A leave that knows its exact days counts on those days only; an older one counts on every day of its period that is not a rest day.
+    const leave = leaves.find((l: any) => Array.isArray(l.dates) && l.dates.length ? l.dates.includes(key) : !restDay && iso(new Date(l.start_date)) <= key && key <= iso(new Date(l.end_date)))
     const cin = hhmm(r?.clock_in) || hhmm(r?.p1_in), cout = hhmm(r?.clock_out) || hhmm(r?.p2_out) || hhmm(r?.p1_out)
     const present = Number(r?.present || 0), late = Number(r?.retard || 0)
     let status: string, label = ""

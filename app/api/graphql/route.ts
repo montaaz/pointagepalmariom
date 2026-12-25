@@ -2813,9 +2813,11 @@ const resolvers: any = {
         }
         if ((await pool.query(`SELECT to_regclass('public.leave_requests') AS t`)).rows[0]?.t) {
           const l = await pool.query(
-            `SELECT user_id, to_char(g::date, 'YYYY-MM-DD') AS d FROM public.leave_requests,
+            `SELECT user_id, to_char(g::date, 'YYYY-MM-DD') AS d FROM public.leave_requests l,
                     generate_series(GREATEST(start_date::date, $1::date), LEAST(end_date::date, $2::date), interval '1 day') g
-              WHERE status = 'Approuvé' AND start_date::date <= $2::date AND end_date::date >= $1::date`, [monthStart, dateSQL]);
+              WHERE status = 'Approuvé' AND start_date::date <= $2::date AND end_date::date >= $1::date
+                AND (jsonb_typeof(to_jsonb(l)->'leave_dates') IS DISTINCT FROM 'array' OR jsonb_array_length(to_jsonb(l)->'leave_dates') = 0
+                     OR to_jsonb(l)->'leave_dates' ? to_char(g::date, 'YYYY-MM-DD'))`, [monthStart, dateSQL]);
           l.rows.forEach((r: any) => { const u = Number(r.user_id); if (!leaveDays.has(u)) leaveDays.set(u, new Set()); leaveDays.get(u)!.add(r.d); });
         }
         // An absence recorded on such a day is not an absence: take it out of the month's count.

@@ -765,8 +765,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
           }
           await pool.query(
             `UPDATE public.leave_requests SET status = 'Approuvé', paid = $2, days = $3, decided_by = $4, decided_at = NOW(),
-                    decision_note = $5, absent_ids = $6 WHERE id = $1`,
-            [leave.id, paid, days.length, admin.username, note, ids])
+                    decision_note = $5, absent_ids = $6, leave_dates = $7::date[] WHERE id = $1`,
+            [leave.id, paid, days.length, admin.username, note, ids, days])
           await applyLeaveToPayroll(leave.user_id, u.rows[0]?.username || "", days, leave.type, paid)
           } catch (e) {
             // Something failed half-way: the request goes back to waiting instead of staying approved without its days.
@@ -792,7 +792,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
         await pool.query(
           `UPDATE public.leave_requests SET status = 'Annulé', decided_by = $2, decided_at = NOW(), decision_note = $3, absent_ids = '{}' WHERE id = $1`,
           [leave.id, admin.username, note])
-        await releaseLeaveDays(req, leave, await workingDays(leave.user_id, start, end))
+        await releaseLeaveDays(req, leave, leave.leave_dates?.length ? leave.leave_dates.map((d: any) => iso(new Date(d))) : await workingDays(leave.user_id, start, end))
         return json({ ok: true })
       }
     }

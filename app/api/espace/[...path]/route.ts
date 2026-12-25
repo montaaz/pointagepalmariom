@@ -292,10 +292,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
           return fail(`Solde insuffisant : il vous reste ${Math.max(0, b.remaining - b.pending)} jour(s) disponibles.`)
       }
       const r = await pool.query(
-        `INSERT INTO public.leave_requests (user_id, type, start_date, end_date, days, reason, certificate, certificate_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO public.leave_requests (user_id, type, start_date, end_date, days, reason, certificate, certificate_name, leave_dates)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date[])
          RETURNING id, type, start_date, end_date, days, reason, status, decision_note, decided_at, created_at, certificate_name`,
-        [user.id, type, iso(start), iso(end), days.length, reason || null, certificate, certificateName])
+        [user.id, type, iso(start), iso(end), days.length, reason || null, certificate, certificateName, days])
       await pool.query(
         `INSERT INTO public.notifications (type, title, message, user_id, user_done, url)
          VALUES ('system', 'Nouvelle demande de congé', $1, $2, $3, '/conges')`,

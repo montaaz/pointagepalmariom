@@ -230,7 +230,7 @@ export async function forecast(month: string, departments: string[] | null) {
         const off = row?.leave?.[key], v = row?.days?.[key]
         const hasPlan = WEEK.some((k) => row?.days?.[k.key]?.shift)
         // A leave counts on working days only: a rest day inside a leave stays a rest day, as it will once the day is past.
-        if (off && !off.pending && !(v?.shift && /^repos$/i.test(v.shift))) {
+        if (off && !off.pending && (off.counted || !(v?.shift && /^repos$/i.test(v.shift)))) {
           const unpaid = off.paid === false || (off.paid == null && /sans solde/i.test(off.type))
           code = unpaid ? "N" : /maladie/i.test(off.type) ? "S" : "C"; label = off.type
         }
