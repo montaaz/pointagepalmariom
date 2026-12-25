@@ -266,11 +266,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     if (route === "report" || route === "report.xlsx") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return fail("Mois invalide.")
-      const users = (await pool.query(`SELECT u.id, u.username, u."département" AS departement FROM public.users u WHERE ${scopeSql} ORDER BY u."département", u.username`, [admin.departments])).rows
+      const users = (await pool.query(`SELECT u.id, u.zktime_id AS zk, u.username, u."département" AS departement FROM public.users u WHERE ${scopeSql} ORDER BY u."département", u.username`, [admin.departments])).rows
       const rows = []
       for (const u of users) {
         const v = await monthView(u, m)
-        rows.push({ id: u.id, name: u.username, department: u.departement || "", ...v.totals })
+        rows.push({ id: u.id, zk: u.zk, name: u.username, department: u.departement || "", ...v.totals })
       }
       if (route === "report.xlsx") {
         const f = new Map((await forecast(m, admin.departments)).rows.map((x: any) => [x.id, x]))
