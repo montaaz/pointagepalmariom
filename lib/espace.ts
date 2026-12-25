@@ -636,7 +636,7 @@ export async function monthView(user: { id: number }, month: string) {
   const now = new Date()
   const thisMonday = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)))
   const days: any[] = []
-  const t = { present: 0, late: 0, lateMinutes: 0, absent: 0, justified: 0, rest: 0, leave: 0, sick: 0, workedMinutes: 0, manual: 0 }
+  const t = { present: 0, late: 0, lateMinutes: 0, absent: 0, justified: 0, rest: 0, leave: 0, sick: 0, suspended: 0, workedMinutes: 0, manual: 0 }
   for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
     const key = iso(d), r = byDay.get(key), p = plan[d.getDay()]
     const restDay = key >= thisMonday ? p.rest : (r?.remarque || "").toLowerCase() === "repos"
@@ -684,7 +684,7 @@ export async function monthView(user: { id: number }, month: string) {
       t.present += h === "T" ? Math.max(1, present) : present > 0 ? present : 0
       if (late > 0 && status === "late") { t.late += 1; t.lateMinutes += late }
       t.workedMinutes += worked
-    } else if (status === "absent") t.absent += 1
+    } else if (status === "absent") { if (h === "M") t.suspended += 1; else t.absent += 1 } // a « mise à pied » is counted apart
     else if (status === "justified") t.justified += 1
     else if (status === "rest" && (key <= today || h)) t.rest += 1
     else if (status === "leave") t.leave += 1

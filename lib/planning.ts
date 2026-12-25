@@ -542,11 +542,11 @@ export async function applyPlanning(rows: PlanRow[]) {
 export async function reportWorkbook(month: string, rows: any[]) {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet(`Rapport ${month}`)
-  ws.addRow(["Employé", "Équipe", "Jours travaillés", "Absences", "Absences justifiées", "Retards (nombre)", "Heures de retard", "Congé (jours)", "Maladie (jours)", "Heures de présence", "Jours saisis à la main", "Jours en plus", "Prévision (jours payés)"])
+  ws.addRow(["Employé", "Équipe", "Jours travaillés", "Absences", "Absences justifiées", "Retards (nombre)", "Heures de retard", "Congé (jours)", "Maladie (jours)", "Mise à pied (jours)", "Heures de présence", "Jours saisis à la main", "Jours en plus", "Prévision (jours payés)"])
   ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F6F54" } }
-  ws.columns = [{ width: 28 }, { width: 22 }, ...Array(11).fill({ width: 18 })]
-  for (const r of rows) ws.addRow([r.name, r.department, r.present, r.absent, r.justified, r.late, Math.round(r.lateMinutes / 6) / 10, r.leave, r.sick, Math.round(r.workedMinutes / 6) / 10, r.manual || 0, r.extraDays || 0, r.paidDays ?? ""])
+  ws.columns = [{ width: 28 }, { width: 22 }, ...Array(12).fill({ width: 18 })]
+  for (const r of rows) ws.addRow([r.name, r.department, r.present, r.absent, r.justified, r.late, Math.round(r.lateMinutes / 6) / 10, r.leave, r.sick, r.suspended || 0, Math.round(r.workedMinutes / 6) / 10, r.manual || 0, r.extraDays || 0, r.paidDays ?? ""])
   ws.views = [{ state: "frozen", ySplit: 1 }]
   return Buffer.from(await wb.xlsx.writeBuffer())
 }
