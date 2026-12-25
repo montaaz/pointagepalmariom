@@ -40,6 +40,7 @@ import Swal from "@/lib/nice-swal"
 const GET_USER_DATA = gql`
   query GetUserData($userId: ID!) {
     getUser(id: $userId) {
+      zktime_id
       id
       username
       departement
@@ -812,6 +813,7 @@ export default function UserFichePage() {
                                     <p><strong>Nom:</strong> {user.username.split(' ').slice(1).join(' ') || user.username}</p>
                                     <p><strong>Prénom:</strong> {user.username.split(' ')[0]}</p>
                                     <p><strong>Poste:</strong> {user.departement}</p>
+                                    <p><strong>ID pointeuse:</strong> {user.zktime_id ?? "-"}</p>
                                 </div>
                                 <div className="p-3 sm:p-4 print:p-2 space-y-1">
                                     <p><strong>Tél:</strong> {user.phone || "-"}</p>
