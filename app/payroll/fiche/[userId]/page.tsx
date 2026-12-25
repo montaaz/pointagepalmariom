@@ -624,6 +624,12 @@ export default function UserFichePage() {
     }
     const passCols: number = isCoupureMode ? 1 : Math.max(1, ...(payroll || []).map((r: any) => passesOf(r)?.length || 1))
     const passIdx = Array.from({ length: passCols }, (_, i) => i)
+    // Total of each « Durée » column, counted exactly as the cells above show it.
+    const passTotals = passIdx.map(i => (payroll || []).reduce((sum: number, r: any) => {
+        const ps = passesOf(r)
+        if (ps) return sum + (ps[i] && ps[i].mins >= 0 ? ps[i].mins : 0)
+        return sum + (i === 0 && parseFloat(r.present || 0) > 0 && r.clock_in && r.clock_out ? computeWorkMinutes(r) : 0)
+    }, 0))
 
     return (
         <div className="flex min-h-screen flex-col bg-[#f4f8f5] lg:flex-row print:block">
@@ -934,7 +940,15 @@ export default function UserFichePage() {
                                                 {formatDuration(stats.totalRetardMins)}
                                             </td>
                                             {!isCoupureMode ? (
-                                                <td colSpan={passCols > 1 ? passCols * 3 : 2} className="border border-[#12332a]"></td>
+                                                passCols > 1 ? passIdx.map(i => (
+                                                    <Fragment key={i}>
+                                                        <td colSpan={2} className="border border-[#12332a]"></td>
+                                                        <td className="border border-[#12332a] bg-[#e6f0ea] p-2 print:p-0.5 text-xs print:text-[7pt] text-center text-[#1f6f54] whitespace-nowrap">
+                                                            <span className="block text-[8px] font-bold uppercase text-[#1f6f54]/60 print:hidden">Durée {i + 1}</span>
+                                                            {passTotals[i] > 0 ? formatDuration(passTotals[i]) : "-"}
+                                                        </td>
+                                                    </Fragment>
+                                                )) : <td colSpan={2} className="border border-[#12332a]"></td>
                                             ) : (
                                                 <td colSpan={4} className="border border-[#12332a]"></td>
                                             )}
