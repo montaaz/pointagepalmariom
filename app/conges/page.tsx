@@ -30,6 +30,13 @@ const CHIP: Record<string, string> = {
   "Annulé": "bg-slate-50 text-slate-500 border-slate-200",
 }
 const nf = (n: number) => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 })
+/** Every date of a period, « YYYY-MM-DD », at most 92 days. */
+const periodDays = (a: string, b: string) => {
+  const out: string[] = [], [y, m, d] = a.split("-").map(Number)
+  for (let i = 0; i < 92; i++) { const t = new Date(y, m - 1, d + i), s = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; if (s > b) break; out.push(s) }
+  return out
+}
+const dayChip = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) }
 const btn = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-[.98] disabled:opacity-50"
 
 export default function CongesPage() {
@@ -50,7 +57,7 @@ export default function CongesPage() {
     window.open(URL.createObjectURL(blob), "_blank")
   }
   const [filter, setFilter] = useState("En attente"), [q, setQ] = useState("")
-  const [decide, setDecide] = useState<any>(null), [note, setNote] = useState(""), [paid, setPaid] = useState(true)
+  const [decide, setDecide] = useState<any>(null), [note, setNote] = useState(""), [paid, setPaid] = useState(true), [dates, setDates] = useState<string[]>([])
   const [busy, setBusy] = useState(false), [error, setError] = useState("")
   const [secret, setSecret] = useState<any>(null), [copied, setCopied] = useState(false)
   // « Accès » window of one employee: where to connect, the identifier and a password the admin can write.
@@ -106,7 +113,7 @@ export default function CongesPage() {
     setBusy(true); setError("")
     const r = decide.action === "revoke"
       ? await call(`leaves/${decide.leave.id}/revoke`, { note })
-      : await call(`leaves/${decide.leave.id}/decide`, { decision: decide.action, note, paid })
+      : await call(`leaves/${decide.leave.id}/decide`, { decision: decide.action, note, paid, ...(decide.action === "approve" ? { dates } : {}) })
     setBusy(false)
     if (r.ok) { setDecide(null); setNote(""); load() } else setError(r.message || "Erreur.")
   }
@@ -194,7 +201,7 @@ export default function CongesPage() {
                         <div className="min-w-0"><p className="truncate font-bold text-[#12332a]">{l.name}</p><p className="text-xs text-[#4d665d]">{l.department}</p></div>
                         <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${CHIP[l.status]}`}>{l.status}</span>
                       </div>
-                      <p className="mt-3 text-sm text-[#12332a]"><b>{l.type}</b> · {l.days} jour{l.days > 1 ? "s" : ""}{l.status === "Approuvé" && l.paid === false ? " · non payé" : ""}</p>
+                      <p className="mt-3 text-sm text-[#12332a]"><b>{l.type}</b> · {l.days} jour{l.days > 1 ? "s" : ""}{l.status === "Approuvé" && l.paid === false ? " · non payé" : ""}{l.dates?.length > 0 && l.dates.length < periodDays(l.start, l.end).length ? <span className="text-[#4d665d]"> · {l.dates.map(dayChip).join(", ")}</span> : null}</p>
                       <p className="text-sm text-[#4d665d]">{l.start === l.end ? fr(l.start) : `Du ${fr(l.start)} au ${fr(l.end)}`}</p>
                       {l.reason && <p className="mt-2 rounded-xl bg-[#f4f8f5] p-2.5 text-sm text-[#4d665d]">« {l.reason} »</p>}
                       {l.hasCertificate
@@ -204,7 +211,7 @@ export default function CongesPage() {
                       {l.decidedBy && <p className="mt-2 text-xs text-[#8aa398]">Traité par {l.decidedBy}</p>}
                       {l.status === "En attente" && (
                         <div className="mt-4 flex gap-2">
-                          <button onClick={() => { setDecide({ leave: l, action: "approve" }); setPaid(l.type !== "Congé sans solde"); setNote(""); setError("") }} className={`${btn} flex-1 bg-[#1f6f54] text-white`}><Check className="h-4 w-4" />Approuver</button>
+                          <button onClick={() => { setDecide({ leave: l, action: "approve" }); setDates(l.dates?.length ? l.dates : periodDays(l.start, l.end)); setPaid(l.type !== "Congé sans solde"); setNote(""); setError("") }} className={`${btn} flex-1 bg-[#1f6f54] text-white`}><Check className="h-4 w-4" />Approuver</button>
                           <button onClick={() => { setDecide({ leave: l, action: "refuse" }); setNote(""); setError("") }} className={`${btn} flex-1 border border-rose-200 bg-white text-rose-600`}><X className="h-4 w-4" />Refuser</button>
                         </div>
                       )}
@@ -302,11 +309,28 @@ export default function CongesPage() {
                 ))}
               </div>
             )}
+            {decide.action === "approve" && (
+              <div className="mt-4">
+                <p className="text-sm font-bold text-[#12332a]">Jours de congé <span className="font-medium text-[#4d665d]">· {dates.length} jour{dates.length > 1 ? "s" : ""} compté{dates.length > 1 ? "s" : ""}</span></p>
+                <p className="mt-0.5 text-xs text-[#4d665d]">Cochez les jours qui comptent. Un jour non coché reste un jour normal du planning (repos ou travail).</p>
+                <div className="mt-2 flex max-h-44 flex-wrap gap-2 overflow-y-auto">
+                  {periodDays(decide.leave.start, decide.leave.end).map((d) => {
+                    const on = dates.includes(d)
+                    return (
+                      <button key={d} type="button" aria-pressed={on} onClick={() => setDates(on ? dates.filter((x) => x !== d) : [...dates, d].sort())}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-bold capitalize transition ${on ? "border-[#1f6f54] bg-[#1f6f54] text-white" : "border-[#cfdfd6] bg-white text-[#6b8279]"}`}>
+                        <span className={`grid h-4 w-4 place-items-center rounded border text-[10px] ${on ? "border-white bg-white text-[#1f6f54]" : "border-[#b9cfc4]"}`}>{on ? "✓" : ""}</span>{dayChip(d)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Message pour l'employé (facultatif)" className="mt-4 min-h-24 w-full rounded-xl border border-[#b9cfc4] bg-[#f4f8f5] p-3 text-sm outline-none" />
             {error && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{error}</p>}
             <div className="mt-4 flex gap-2">
               <button onClick={() => setDecide(null)} className={`${btn} flex-1 border border-[#b9cfc4] bg-white text-[#12332a]`}>Fermer</button>
-              <button onClick={submitDecision} disabled={busy} className={`${btn} flex-1 text-white ${decide.action === "approve" ? "bg-[#1f6f54]" : "bg-rose-600"}`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Confirmer</button>
+              <button onClick={submitDecision} disabled={busy || (decide.action === "approve" && !dates.length)} className={`${btn} flex-1 text-white ${decide.action === "approve" ? "bg-[#1f6f54]" : "bg-rose-600"}`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Confirmer</button>
             </div>
           </div>
         </div>

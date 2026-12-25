@@ -333,14 +333,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       }
       const leaves = (await pool.query(
         `SELECT l.id, l.user_id, l.type, l.start_date, l.end_date, l.days, l.reason, l.status, l.paid, l.decided_by, l.decided_at,
-                l.decision_note, l.created_at, l.certificate_name, u.username, u."département" AS departement
+                l.decision_note, l.created_at, l.certificate_name, to_jsonb(l)->'leave_dates' AS dates, u.username, u."département" AS departement
            FROM public.leave_requests l
            JOIN public.users u ON u.id = l.user_id
           WHERE ${scopeSql}
           ORDER BY (l.status = 'En attente') DESC, l.created_at DESC LIMIT 300`, [admin.departments])).rows.map((r: any) => ({
         id: r.id, userId: r.user_id, name: r.username, department: r.departement || "", type: r.type,
         start: iso(new Date(r.start_date)), end: iso(new Date(r.end_date)), days: Number(r.days), reason: r.reason || "",
-        hasCertificate: !!r.certificate_name, status: r.status, paid: r.paid, decidedBy: r.decided_by, decidedAt: r.decided_at, note: r.decision_note || "", createdAt: r.created_at,
+        dates: Array.isArray(r.dates) ? r.dates : [], hasCertificate: !!r.certificate_name, status: r.status, paid: r.paid, decidedBy: r.decided_by, decidedAt: r.decided_at, note: r.decision_note || "", createdAt: r.created_at,
       }))
       const def = await leaveEntitlement({ conge_jours: null })
       return json({ ok: true, admin, employees, leaves, defaultDays: def, perMonth: await monthlyLeave() })
@@ -744,6 +744,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
           try {
           const paid = typeof body.paid === "boolean" ? body.paid : leave.type !== "Congé sans solde"
           let days = await workingDays(leave.user_id, start, end)
+          // The manager ticked the exact days of the leave in the approval window: his choice replaces the proposal.
+          if (Array.isArray(body.dates)) {
+            const a = iso(start), b = iso(end)
+            const picked = [...new Set((body.dates as any[]).map((d) => String(d)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= a && d <= b))].sort()
+            if (!picked.length) {
+              await pool.query(`UPDATE public.leave_requests SET status = 'En attente', decided_by = NULL, decided_at = NULL WHERE id = $1`, [leave.id])
+              return fail("Cochez au moins un jour de congé.")
+            }
+            days = picked
+          }
           // A day the employee really pointed (a leave declared afterwards, e.g. sick leave) stays a worked day.
           const pointed = new Set<string>()
           for (const day of days.filter((d) => d <= iso(new Date()))) {
