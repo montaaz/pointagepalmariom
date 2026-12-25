@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Sidebar } from "@/components/sidebar"
@@ -95,6 +96,7 @@ export default function AbsentsPage() {
 
     const [selectedDept, setSelectedDept] = useState("all")
     const [saving, setSaving] = useState(false)
+    const people = usePeopleIndex()
     const [searchQuery, setSearchQuery] = useState("")
     const [selectedUser, setSelectedUser] = useState<any | null>(null)
     const [dialogOpen, setDialogOpen] = useState(false)
@@ -153,8 +155,7 @@ export default function AbsentsPage() {
 
             const deptMatch = selectedDept === "all" || user?.departement === selectedDept;
             const searchMatch = !searchQuery ||
-                r.username?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                r.reason?.toLowerCase().includes(searchQuery.toLowerCase());
+                matchPerson(searchQuery, people, r.user_id, r.username, r.reason);
             return deptMatch && searchMatch;
         }).sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
 

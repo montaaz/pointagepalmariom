@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import type React from "react"
 
@@ -242,6 +243,7 @@ function AdvancesContent() {
   });
 
   // New UI states
+  const people = usePeopleIndex()
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined)
   const [showUserDetails, setShowUserDetails] = useState(false)
@@ -286,7 +288,7 @@ function AdvancesContent() {
     }
     if (searchTerm) {
       filtered = filtered.filter((a: any) =>
-        a.username?.toLowerCase().includes(searchTerm.toLowerCase())
+        matchPerson(searchTerm, people, a.user_id, a.username)
       );
     }
     if (selectedDate) {

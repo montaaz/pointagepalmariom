@@ -7,6 +7,7 @@
  * Phone: one day at a time, three large buttons per employee.
  * Nothing is saved until « Enregistrer »; a week to come is applied on its Monday.
  */
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -276,10 +277,11 @@ export function WeekGrid({ onSaved }: { onSaved: () => void }) {
   const teams = useMemo(() => [...new Set((plan?.rows || []).map((r) => r.department || "Sans équipe"))].sort(), [plan])
   const value = useCallback((r: Row, k: string) => edits[`${r.userId}:${k}`] || r.days[k], [edits])
   /** Rows in the order of the Excel file: team, then day post, then night post, then the people without a post. */
+  const peopleIdx = usePeopleIndex()
   const groups = useMemo(() => {
     if (!plan) return []
     const q = plain(query.trim())
-    const list = plan.rows.filter((r) => (!team || (r.department || "Sans équipe") === team) && (!q || plain(r.name).includes(q)))
+    const list = plan.rows.filter((r) => (!team || (r.department || "Sans équipe") === team) && matchPerson(q, peopleIdx, r.userId, r.name, r.department))
     const post = (r: Row) => {
       const n = { jour: 0, nuit: 0 } as Record<string, number>
       for (const [k] of DAYS) { const kd = kindOf(r.days[k]); if (kd === "jour" || kd === "nuit") n[kd]++ }

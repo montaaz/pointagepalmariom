@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Sidebar } from "@/components/sidebar"
 import { Card } from "@/components/ui/card"
@@ -147,6 +148,7 @@ function AttendanceContent() {
   }
 
   const [date, setDate] = useState<Date>(getLogicalNow())
+  const people = usePeopleIndex()
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedDept, setSelectedDept] = useState("all")
   const [statusFilter, setStatusFilter] = useState<"all" | "Present" | "OnSite" | "Absent" | "Retard" | "Repos">("all")
@@ -315,8 +317,7 @@ function AttendanceContent() {
     if (searchTerm) {
       const lowerTerm = searchTerm.toLowerCase();
       filtered = filtered.filter((p: any) =>
-        p.user?.username?.toLowerCase().includes(lowerTerm) ||
-        p.user?.departement?.toLowerCase().includes(lowerTerm)
+        matchPerson(lowerTerm, people, p.user?.id, p.user?.username, p.user?.departement)
       );
     }
     return filtered;

@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { pickFile } from "@/components/nice-file"
 import { askConfirm } from "@/components/nice-dialogs"
 import { Sidebar } from "@/components/sidebar"
@@ -368,12 +369,11 @@ function EmployeesContent() {
     return () => clearInterval(interval);
   }, [userIdParam, employees.length > 0]);
 
+  const people = usePeopleIndex()
   const filteredEmployees = employees
     .filter((employee: any) => {
       const matchesSearch =
-        employee.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (employee.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        employee.department.toLowerCase().includes(searchQuery.toLowerCase())
+        matchPerson(searchQuery, people, employee.id, employee.name, employee.email, employee.department)
 
       const matchesDepartment = selectedDepartment === "all" || employee.department === selectedDepartment
 
@@ -813,7 +813,7 @@ function EmployeesContent() {
 
           {/* Search and filters */}
           <div className="em-bar">
-            <label className="em-search"><Search aria-hidden /><input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Rechercher par nom, e-mail ou équipe…" aria-label="Rechercher un employé" />{searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X /></button>}</label>
+            <label className="em-search"><Search aria-hidden /><input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Nom, e-mail, téléphone, équipe ou ID pointeuse…" aria-label="Rechercher un employé" />{searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X /></button>}</label>
             <NiceSelect className="em-sel" aria-label="Équipe" value={selectedDepartment} onChange={(e: any) => setSelectedDepartment(e.target.value)}>
               <option value="all">Toutes les équipes</option>
               {uniqueDepartments.map((dept: string) => <option key={dept} value={dept}>{dept}</option>)}

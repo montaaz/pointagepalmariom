@@ -1,6 +1,7 @@
 "use client"
 
 /** RAPPORT MENSUEL — one line per employee: days worked, absences, hours late, leave, sick leave. */
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { useEffect, useMemo, useState } from "react"
 import { Sidebar } from "@/components/sidebar"
@@ -40,7 +41,8 @@ export default function RapportPage() {
   const move = (d: number) => { const t = new Date(y, m - 1 + d, 1); setMonth(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`) }
   const isCurrent = y === now.getFullYear() && m === now.getMonth() + 1
   const teams = useMemo(() => Array.from(new Set((data?.rows || []).map((r: any) => r.department))).filter(Boolean) as string[], [data])
-  const rows = useMemo(() => (data?.rows || []).filter((r: any) => (team === "all" || r.department === team) && r.name.toLowerCase().includes(q.toLowerCase())), [data, team, q])
+  const people = usePeopleIndex()
+  const rows = useMemo(() => (data?.rows || []).filter((r: any) => (team === "all" || r.department === team) && matchPerson(q, people, r.id, r.name, r.department)), [data, team, q, people])
   const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0)
 
   return (

@@ -4,6 +4,7 @@
  * SUIVI DES NOTIFICATIONS — every notification sent to an employee, day by day:
  * did it leave, did it reach the phone, did the employee see it. Refreshed by itself.
  */
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Sidebar } from "@/components/sidebar"
 import { BellRing, ChevronLeft, ChevronRight, Search, Send, Smartphone, Eye, BellOff, AlertTriangle, Loader2, ShieldAlert, Check } from "lucide-react"
@@ -44,12 +45,13 @@ export default function SuiviPage() {
     total: all.length, sent: all.filter((r) => step(r) >= 1).length, received: all.filter((r) => step(r) >= 2).length,
     seen: all.filter((r) => step(r) === 3).length, problem: all.filter((r) => step(r) === 0).length, waiting: all.filter((r) => step(r) === 1).length,
   }), [all])
+  const people = usePeopleIndex()
   const list = useMemo(() => {
     const s = q.trim().toLowerCase()
     return all.filter((r) => (kind === "all" || r.kind === kind)
       && (filter === "all" || (filter === "seen" && step(r) === 3) || (filter === "received" && step(r) === 2) || (filter === "waiting" && step(r) === 1) || (filter === "problem" && step(r) === 0))
-      && (!s || r.name.toLowerCase().includes(s) || r.department.toLowerCase().includes(s) || r.title.toLowerCase().includes(s)))
-  }, [all, q, filter, kind])
+      && matchPerson(s, people, r.userId, r.name, r.department, r.title))
+  }, [all, q, filter, kind, people])
   const isToday = day === today()
 
   const cards: { key: Filter; label: string; value: number; hint: string; icon: any; tone: string }[] = [

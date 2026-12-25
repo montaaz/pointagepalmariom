@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Sidebar } from "@/components/sidebar"
@@ -81,6 +82,7 @@ function RetardsPageContent() {
     const searchParams = useSearchParams()
     const [selectedDept, setSelectedDept] = useState("all")
     const [saving, setSaving] = useState(false)
+    const people = usePeopleIndex()
     const [searchQuery, setSearchQuery] = useState(searchParams.get("search") || "")
 
     useEffect(() => {
@@ -124,8 +126,7 @@ function RetardsPageContent() {
             const user = employees.find((e: any) => String(e.id) === String(r.user_id));
             const deptMatch = selectedDept === "all" || user?.departement === selectedDept;
             const searchMatch = !searchQuery ||
-                r.username?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                r.reason?.toLowerCase().includes(searchQuery.toLowerCase());
+                matchPerson(searchQuery, people, r.user_id, r.username, r.reason);
             return deptMatch && searchMatch;
         }).sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [data, employees, selectedDept, searchQuery]);

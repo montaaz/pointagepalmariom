@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Sidebar } from "@/components/sidebar"
@@ -217,6 +218,7 @@ export default function NotebookPage() {
 function NotebookContent() {
   const currentUser = getCurrentUser()
   const isAdmin = currentUser?.role === 'admin'
+  const people = usePeopleIndex()
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedDept, setSelectedDept] = useState("all")
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
@@ -350,7 +352,7 @@ function NotebookContent() {
     if (selectedDept !== "all") filtered = filtered.filter(emp => emp.department === selectedDept);
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(e => e.name.toLowerCase().includes(query) || e.department.toLowerCase().includes(query));
+      filtered = filtered.filter(e => matchPerson(query, people, e.id, e.name, e.department));
     }
     return filtered;
   }, [employees, searchQuery, selectedDept]);

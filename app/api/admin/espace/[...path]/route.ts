@@ -253,6 +253,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
       })
       return json({ ok: true, admin, ...live, rows, hideMoney: true })
     }
+    // Small index for the search boxes: pointeuse ID, telephone and e-mail of each employee the account may see.
+    if (route === "people-index") {
+      const r = await pool.query(`SELECT u.id, u.zktime_id AS zk, u.phone, u.email FROM public.users u WHERE ${scopeSql}`, [admin.departments])
+      return json({ ok: true, people: r.rows })
+    }
     if (route === "forecast/version") {
       const m = req.nextUrl.searchParams.get("m") || iso(new Date()).slice(0, 7)
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return fail("Mois invalide.")

@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { Sidebar } from "@/components/sidebar"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -114,9 +115,10 @@ export default function SchedulePage() {
   }, [employees])
 
   // Filtered employees
+  const people = usePeopleIndex()
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp: any) => {
-      const matchesSearch = emp.username?.toLowerCase().includes(searchTerm.toLowerCase())
+      const matchesSearch = matchPerson(searchTerm, people, emp.id, emp.username, emp.departement)
       const matchesDept = selectedDepartment === "all" || emp.departement === selectedDepartment
       return matchesSearch && matchesDept
     })

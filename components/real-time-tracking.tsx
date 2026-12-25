@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { useState, useMemo, Fragment } from "react"
 import { PassHead, PassCells, PassList, dayPasses, passColumns } from "./punch-details"
 import { Card } from "@/components/ui/card"
@@ -77,6 +78,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
   // Ideally, manage date as Date object for Calendar, string for API
   const [date, setDate] = useState<Date | undefined>(logicalNow)
   const [liveMonitorStart, setLiveMonitorStart] = useState<Date | null>(null)
+  const people = usePeopleIndex()
   const [searchQuery, setSearchQuery] = useState("")
   const [filter, setFilter] = useState<FilterType>("tous")
 
@@ -247,8 +249,7 @@ export function RealTimeTracking({ initialData }: { initialData?: any }) {
       const searchLower = searchQuery.toLowerCase();
       result = employeeStatus.filter(
         (emp: any) =>
-          emp.name?.toLowerCase().includes(searchLower) ||
-          emp.zktecoId?.includes(searchQuery)
+          matchPerson(searchQuery, people, emp.id, emp.name, emp.department) || (!!emp.zktecoId && String(emp.zktecoId).startsWith(searchQuery.trim()))
       )
     }
 

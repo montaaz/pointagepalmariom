@@ -5,6 +5,7 @@
  * Tab 1: leave requests (approve / refuse / cancel an approved one).
  * Tab 2: employee access (identifiant, temporary password, Face ID, leave days).
  */
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { askConfirm } from "@/components/nice-dialogs"
 import { FaceCamera } from "@/components/face-camera"
 import { NiceSelect } from "@/components/ui/nice-select"
@@ -41,6 +42,7 @@ const btn = "inline-flex items-center justify-center gap-2 whitespace-nowrap rou
 
 export default function CongesPage() {
   const [data, setData] = useState<any>(null), [denied, setDenied] = useState(false)
+  const people = usePeopleIndex()
   const [tab, setTab] = useState<"leaves" | "access" | "accounts">("leaves")
   const [accounts, setAccounts] = useState<any>(null)
   const loadAccounts = useCallback(async () => { const r = await call("accounts"); if (r.ok) setAccounts(r) }, [])
@@ -104,9 +106,9 @@ export default function CongesPage() {
   useEffect(() => { load() }, [load])
 
   const leaves = useMemo(() => (data?.leaves || []).filter((l: any) =>
-    (filter === "Toutes" || l.status === filter) && l.name.toLowerCase().includes(q.toLowerCase())), [data, filter, q])
+    (filter === "Toutes" || l.status === filter) && matchPerson(q, people, l.userId, l.name, l.department)), [data, filter, q, people])
   const employees = useMemo(() => (data?.employees || []).filter((e: any) =>
-    `${e.name} ${e.department} ${e.login || ""}`.toLowerCase().includes(q.toLowerCase())), [data, q])
+    matchPerson(q, people, e.id, e.name, e.department, e.login)), [data, q, people])
   const pending = (data?.leaves || []).filter((l: any) => l.status === "En attente").length
 
   const submitDecision = async () => {

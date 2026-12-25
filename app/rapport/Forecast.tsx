@@ -6,6 +6,7 @@
  * the week-by-week story on click, the salary typed straight in the line,
  * and the calculation rules written as plain questions. Styles live in the CSS string below.
  */
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { NiceDate } from "@/components/ui/nice-picker"
 import { NiceSelect } from "@/components/ui/nice-select"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
@@ -76,7 +77,8 @@ export default function Forecast({ month }: { month: string }) {
   const paidCodes = `TPERC${R?.sickPaid ? "S" : ""}${R?.justifiedPaid ? "J" : ""}`
   const teams = useMemo(() => Array.from(new Set((data?.rows || []).map((r: any) => r.department))).filter(Boolean) as string[], [data])
   const missing = (data?.rows || []).filter((r: any) => !r.salary).length
-  const rows = useMemo(() => (data?.rows || []).filter((r: any) => (team === "all" || r.department === team) && (!only || !r.salary) && r.name.toLowerCase().includes(q.toLowerCase())), [data, team, q, only])
+  const people = usePeopleIndex()
+  const rows = useMemo(() => (data?.rows || []).filter((r: any) => (team === "all" || r.department === team) && (!only || !r.salary) && matchPerson(q, people, r.id, r.name, r.department)), [data, team, q, people, only])
   const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0)
   const withSalary = rows.filter((r: any) => r.salary > 0).length
   const estimated = sum("estimated")

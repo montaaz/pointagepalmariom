@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { Sidebar } from "@/components/sidebar"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -101,18 +102,18 @@ export default function FicheDePaiePage() {
         return data.personnelStatus.map((p: any) => p.user).filter((u: any) => u.role !== "admin")
     }, [data])
 
+    const people = usePeopleIndex()
     const users = useMemo(() => {
         return allUsers.filter((u: any) =>
-            u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            u.departement?.toLowerCase().includes(searchTerm.toLowerCase())
+            matchPerson(searchTerm, people, u.id, u.username, u.departement)
         )
-    }, [allUsers, searchTerm])
+    }, [allUsers, searchTerm, people])
 
     const blockDialogUsers = useMemo(() => {
         const q = blockSearch.trim().toLowerCase()
         if (!q) return allUsers
         return allUsers.filter((u: any) =>
-            u.username.toLowerCase().includes(q) || u.departement?.toLowerCase().includes(q)
+            matchPerson(q, people, u.id, u.username, u.departement)
         )
     }, [allUsers, blockSearch])
 

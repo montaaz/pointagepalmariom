@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { NiceDate } from "@/components/ui/nice-picker"
 import { useForecast } from "@/lib/use-forecast"
 import { Sidebar } from "@/components/sidebar"
@@ -693,9 +694,10 @@ export default function PayrollPage() {
   }, [selectedEmployee, selectedMonth, schedules, payrollRecords]);
 
   // Filtered Data
+  const people = usePeopleIndex()
   const filteredPayrollSummary = useMemo(() => {
     return payrollSummary.filter((p: any) => {
-      const matchesSearch = p.user.username.toLowerCase().includes(searchTerm.toLowerCase())
+      const matchesSearch = matchPerson(searchTerm, people, p.user.id, p.user.username, p.user.departement)
       const matchesDep = selectedDepartment === "all" || p.user.departement === selectedDepartment
       return matchesSearch && matchesDep
     })
@@ -852,7 +854,7 @@ export default function PayrollPage() {
                             {users
                               .filter((u: any) => {
                                 const isPaid = paidUsersSet.has(String(u.id));
-                                const matchesSearch = u.username.toLowerCase().includes(primeSearchTerm.toLowerCase())
+                                const matchesSearch = matchPerson(primeSearchTerm, people, u.id, u.username)
                                 const matchesDep = primeSelectedDepartment === "all" || u.departement === primeSelectedDepartment
                                 return matchesSearch && matchesDep && !isPaid
                               })
@@ -946,7 +948,7 @@ export default function PayrollPage() {
                             {users
                               .filter((u: any) => {
                                 const isPaid = paidUsersSet.has(String(u.id));
-                                const matchesSearch = u.username.toLowerCase().includes(extraSearchTerm.toLowerCase())
+                                const matchesSearch = matchPerson(extraSearchTerm, people, u.id, u.username)
                                 const matchesDep = extraSelectedDepartment === "all" || u.departement === extraSelectedDepartment
                                 return matchesSearch && matchesDep && !isPaid
                               })
@@ -1041,7 +1043,7 @@ export default function PayrollPage() {
                             {users
                               .filter((u: any) => {
                                 const isPaid = paidUsersSet.has(String(u.id));
-                                const matchesSearch = u.username.toLowerCase().includes(doublageSearchTerm.toLowerCase())
+                                const matchesSearch = matchPerson(doublageSearchTerm, people, u.id, u.username)
                                 const matchesDep = doublageSelectedDepartment === "all" || u.departement === doublageSelectedDepartment
                                 return matchesSearch && matchesDep && !isPaid
                               })

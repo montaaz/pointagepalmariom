@@ -1,5 +1,6 @@
 "use client"
 
+import { matchPerson, usePeopleIndex } from "@/lib/people-search"
 import { Sidebar } from "@/components/sidebar"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -192,11 +193,11 @@ export default function AllSchedulesPlacementPage() {
 
     const schedules = data?.getAllSchedules || []
 
+    const people = usePeopleIndex()
     const filteredSchedules = useMemo(() => {
         if (!searchQuery) return schedules
         return schedules.filter((s: any) =>
-            s.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            (s.departement || "").toLowerCase().includes(searchQuery.toLowerCase())
+            matchPerson(searchQuery, people, s.user_id ?? s.id, s.username, s.departement)
         )
     }, [schedules, searchQuery])
 
